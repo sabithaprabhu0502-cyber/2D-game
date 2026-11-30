@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e9f4f4">
+    <meta name="description" content="A quiet, interactive wind garden filled with kinetic sculptures.">
+    <title>Stillwind — A Kinetic Garden</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="game" aria-label="Stillwind kinetic sculpture garden">
+      <canvas id="garden" aria-label="Animated landscape with wind-powered kinetic sculptures"></canvas>
+
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Stillwind home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none">
+              <path d="M7 12.5h15.2c3.1 0 4.7-1.6 4.7-3.7 0-1.8-1.3-3.2-3.2-3.2-1.4 0-2.5.8-3 2" />
+              <path d="M5 18h23.2c3.2 0 4.8 1.7 4.8 3.8 0 1.8-1.3 3.2-3.2 3.2-1.5 0-2.6-.8-3.1-2" />
+              <path d="M8 23.5h11.3c3.1 0 4.7 1.6 4.7 3.7 0 1.8-1.3 3.2-3.2 3.2-1.4 0-2.5-.8-3-2" />
+            </svg>
+          </span>
+          <span class="brand-name">stillwind<span class="brand-period">.</span></span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> A LITTLE PLACE TO PAUSE</div>
+        <button class="sound-button" id="motion-toggle" type="button" aria-pressed="false">
+          <span class="motion-icon" aria-hidden="true">Ⅱ</span>
+          <span id="motion-label">Pause garden</span>
+        </button>
+      </header>
+
+      <section class="intro" aria-label="Garden introduction">
+        <p class="eyebrow"><span class="eyebrow-line"></span> THE OPEN-AIR GALLERY</p>
+        <h1>Where the wind<br>finds its <em>way.</em></h1>
+        <p class="intro-copy">A living collection of things that turn,<br class="desktop-break"> drift, and dance with the breeze.</p>
+        <div class="collection-note"><span class="collection-number">01</span><span class="collection-rule"></span><span>THE MEADOW COLLECTION</span></div>
+      </section>
+
+      <div class="weather-pill" aria-live="polite">
+        <span class="weather-icon" aria-hidden="true">☼</span>
+        <span><strong>Clear skies</strong><small>Perfect for a wander</small></span>
+      </div>
+
+      <section class="wind-panel" aria-label="Wind controls">
+        <div class="wind-panel-top">
+          <div class="wind-title"><span class="wind-glyph" aria-hidden="true">〰</span><span>THE BREEZE</span></div>
+          <span class="wind-status"><span class="status-dot"></span> <span id="wind-state">GENTLE</span></span>
+        </div>
+        <div class="wind-reading"><span id="wind-value">12</span><span class="wind-unit">km/h</span><span class="wind-direction">↗ &nbsp; WSW</span></div>
+        <label class="sr-only" for="wind-speed">Wind speed</label>
+        <input id="wind-speed" class="wind-slider" type="range" min="0" max="30" value="12" aria-valuetext="12 kilometers per hour">
+        <div class="slider-labels"><span>STILL</span><span>A LITTLE MORE</span><span>GUSTY</span></div>
+      </section>
+
+      <footer class="footer-note">
+        <span class="footer-sparkle" aria-hidden="true">✳</span>
+        <span>TAKE A DEEP BREATH</span>
+        <span class="footer-divider"></span>
+        <span>STAY A LITTLE WHILE</span>
+      </footer>
+      <div class="sound-waves" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    </main>
+  </body>
+</html>
