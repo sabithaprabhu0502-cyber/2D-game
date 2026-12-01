@@ -33,16 +33,27 @@
     collectorHealth: 100,
     mirrorAngle: 0,
     mirrors: [
-      { x: 0.15, y: 0.79, angle: -12, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
-      { x: 0.45, y: 0.79, angle: 8, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
-      { x: 0.89, y: 0.79, angle: -5, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
+      { x: 0.14, y: 0.79, angle: -12, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.39, y: 0.79, angle: 8, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.92, y: 0.79, angle: -5, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
     ],
-    operator: { x: 0.08, y: 0.89, vx: 0, vy: 0, target: null, visible: true, frame: 0, frameCount: 4, frameDuration: 110, collisionRadius: 11 },
+    operator: {
+      x: 0.08,
+      y: 0.89,
+      vx: 0,
+      vy: 0,
+      target: null,
+      visible: true,
+      frame: 0,
+      frameCount: 4,
+      frameDuration: 110,
+      collisionRect: { width: 22, height: 26, offsetY: -13 },
+    },
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
-    collectorPositions: sculptures.map(({ x, y }) => ({
-      x,
-      y,
+    collectorPositions: sculptures.map(({ x }) => ({
+      x: x + 0.06,
+      y: 0.89,
       visible: true,
       frame: 0,
       frameCount: 4,
@@ -59,7 +70,12 @@
     player: gameState.operator,
     sun: { x: 0.76, y: 0.23, visible: true, frame: 0, frameCount: 4, frameDuration: 240 },
     mirrors: gameState.mirrors,
-    turbines: sculptures,
+    turbines: [
+      { x: 0.10, y: 0.69, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
+      { x: 0.65, y: 0.63, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
+      { x: 0.93, y: 0.68, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
+    ],
+    mechanisms: sculptures,
     gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17 }],
     collectors: gameState.collectorPositions,
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
@@ -68,7 +84,6 @@
 
   const keysDown = new Set();
   const operatorSpeed = 155;
-  const operatorRadius = 11;
 
   window.gameState = gameState;
   window.gameSprites = sprites;
@@ -121,11 +136,17 @@
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
         throw new RangeError("Collector coordinates must be between 0 and 1.");
       }
+      if (!canPlaceSpriteAt(gameState.collectorPositions[index], x, y)) {
+        throw new RangeError("Collector position is outside the canvas or overlaps another sprite.");
+      }
       gameState.collectorPositions[index].x = x;
       gameState.collectorPositions[index].y = y;
       draw();
     },
     setSpritePosition(group, index, x, y) {
+      if (!Object.prototype.hasOwnProperty.call(sprites, group)) {
+        throw new RangeError("Sprite group or index is invalid.");
+      }
       const collection = sprites[group];
       const sprite = Array.isArray(collection) ? collection[index] : collection;
       if (!sprite || (Array.isArray(collection) && !Number.isInteger(index))) {
@@ -134,9 +155,9 @@
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
         throw new RangeError("Sprite coordinates must be between 0 and 1.");
       }
-      if (sprite === sprites.player
-        && (x < 0.025 || x > 0.975 || y < 0.84 || y > 0.95 || isBlocked(x, y))) {
-        throw new RangeError("Player position is outside the movement area or inside an obstacle.");
+      if ((sprite === sprites.player && (x < 0.025 || x > 0.975 || y < 0.84 || y > 0.95))
+        || !canPlaceSpriteAt(sprite, x, y)) {
+        throw new RangeError("Sprite position is outside its bounds or overlaps another sprite.");
       }
       sprite.x = x;
       sprite.y = y;
@@ -147,16 +168,22 @@
       draw();
     },
     setSpriteVisibility(group, index, visible) {
+      if (!Object.prototype.hasOwnProperty.call(sprites, group)) {
+        throw new RangeError("Sprite group or index is invalid.");
+      }
       const collection = sprites[group];
       const sprite = Array.isArray(collection) ? collection[index] : collection;
       if (!sprite || (Array.isArray(collection) && !Number.isInteger(index))) {
         throw new RangeError("Sprite group or index is invalid.");
       }
       if (typeof visible !== "boolean") throw new TypeError("Sprite visibility must be a boolean.");
+      if (visible && !sprite.visible && !canPlaceSpriteAt(sprite, sprite.x, sprite.y)) {
+        throw new RangeError("Cannot show a sprite outside the canvas or overlapping another sprite.");
+      }
       sprite.visible = visible;
       if (!visible && gameState.selectedTarget
         && ((group === "mirrors" && gameState.selectedTarget.type === "mirror")
-          || (group === "turbines" && gameState.selectedTarget.type === "sculpture"))
+          || (group === "mechanisms" && gameState.selectedTarget.type === "sculpture"))
         && gameState.selectedTarget.index === index) {
         gameState.selectedTarget = null;
         gameState.operator.target = null;
@@ -167,6 +194,7 @@
     setScore(score) {
       if (!Number.isFinite(score) || score < 0) throw new RangeError("Score must be a non-negative number.");
       gameState.score = score;
+      updateOperatorStatus();
     },
     setCurrentPhase(phase) {
       if (typeof phase !== "string" || !phase.trim()) throw new TypeError("Phase must be a non-empty string.");
@@ -507,6 +535,43 @@
     });
   }
 
+  function drawWindTurbine(turbine) {
+    if (!turbine.visible) return;
+    const x = width * turbine.x;
+    const baseY = height * turbine.y;
+    const radius = Math.max(12, Math.min(width, height) * 0.025);
+    const hubY = baseY - radius * 1.55;
+
+    ctx.save();
+    ctx.strokeStyle = "#718a79";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.lineTo(x, hubY);
+    ctx.moveTo(x - 7, baseY);
+    ctx.lineTo(x + 7, baseY);
+    ctx.stroke();
+    ctx.translate(x, hubY);
+    ctx.rotate(elapsed * (0.0007 + gameState.windStrength * 0.00009) + turbine.frame * Math.PI / 4);
+    ctx.fillStyle = "#dce8d9";
+    ctx.strokeStyle = "#718a79";
+    ctx.lineWidth = 1.5;
+    for (let blade = 0; blade < 3; blade++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(3, -radius * 0.48, 1, -radius);
+      ctx.quadraticCurveTo(-3, -radius * 0.78, 0, 0);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fillStyle = "#d6b77c";
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawGear(gear) {
     if (!gear.visible) return;
     ctx.save();
@@ -603,16 +668,92 @@
     }
   }
 
-  function isBlocked(x, y) {
-    const obstacles = [
-      ...sprites.turbines,
+  function getCollisionShape(sprite, x = sprite.x, y = sprite.y) {
+    const centerX = x * width;
+    const centerY = y * height;
+    if (sprite.collisionRect) {
+      const { width: boxWidth, height: boxHeight, offsetX = 0, offsetY = 0 } = sprite.collisionRect;
+      const rectCenterX = centerX + offsetX;
+      const rectCenterY = centerY + offsetY;
+      return {
+        type: "rectangle",
+        left: rectCenterX - boxWidth / 2,
+        right: rectCenterX + boxWidth / 2,
+        top: rectCenterY - boxHeight / 2,
+        bottom: rectCenterY + boxHeight / 2,
+      };
+    }
+    if (Number.isFinite(sprite.collisionRadius)) {
+      return {
+        type: "circle",
+        x: centerX + (sprite.collisionOffsetX || 0),
+        y: centerY + (sprite.collisionOffsetY || 0),
+        radius: sprite.collisionRadius,
+      };
+    }
+    return null;
+  }
+
+  function getShapeBounds(shape, x, y) {
+    if (!shape) return { left: x * width, right: x * width, top: y * height, bottom: y * height };
+    if (shape.type === "rectangle") return shape;
+    return {
+      left: shape.x - shape.radius,
+      right: shape.x + shape.radius,
+      top: shape.y - shape.radius,
+      bottom: shape.y + shape.radius,
+    };
+  }
+
+  function rectanglesOverlap(first, second) {
+    return first.left < second.right
+      && first.right > second.left
+      && first.top < second.bottom
+      && first.bottom > second.top;
+  }
+
+  function circleRectangleOverlap(circle, rectangle) {
+    const nearestX = Math.max(rectangle.left, Math.min(circle.x, rectangle.right));
+    const nearestY = Math.max(rectangle.top, Math.min(circle.y, rectangle.bottom));
+    const dx = circle.x - nearestX;
+    const dy = circle.y - nearestY;
+    return dx * dx + dy * dy < circle.radius * circle.radius;
+  }
+
+  function collisionShapesOverlap(first, second) {
+    if (!first || !second) return false;
+    if (first.type === "rectangle" && second.type === "rectangle") {
+      return rectanglesOverlap(first, second);
+    }
+    if (first.type === "circle" && second.type === "circle") {
+      const dx = first.x - second.x;
+      const dy = first.y - second.y;
+      const combinedRadius = first.radius + second.radius;
+      return dx * dx + dy * dy < combinedRadius * combinedRadius;
+    }
+    return first.type === "circle"
+      ? circleRectangleOverlap(first, second)
+      : circleRectangleOverlap(second, first);
+  }
+
+  function getCollisionSprites() {
+    return [
+      sprites.player,
       ...sprites.mirrors,
+      ...sprites.turbines,
+      ...sprites.mechanisms,
+      ...sprites.gears,
       ...sprites.collectors,
-    ].filter((sprite) => sprite.visible && Number.isFinite(sprite.collisionRadius));
-    return obstacles.some((obstacle) => {
-      const dx = (x - obstacle.x) * width;
-      const dy = (y - obstacle.y) * height;
-      return Math.hypot(dx, dy) < obstacle.collisionRadius + operatorRadius;
+    ];
+  }
+
+  function canPlaceSpriteAt(sprite, x, y) {
+    const shape = getCollisionShape(sprite, x, y);
+    const bounds = getShapeBounds(shape, x, y);
+    if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) return false;
+    return !getCollisionSprites().some((other) => {
+      if (other === sprite || !other.visible) return false;
+      return collisionShapesOverlap(shape, getCollisionShape(other));
     });
   }
 
@@ -653,12 +794,18 @@
     operator.vx = approach(operator.vx, targetVx, acceleration);
     operator.vy = approach(operator.vy, targetVy, acceleration);
 
-    const nextX = Math.max(0.025, Math.min(0.975, operator.x + operator.vx * delta / 1000 / width));
-    const nextY = Math.max(0.84, Math.min(0.95, operator.y + operator.vy * delta / 1000 / height));
-    if (!isBlocked(nextX, operator.y)) operator.x = nextX;
-    else operator.vx = 0;
-    if (!isBlocked(operator.x, nextY)) operator.y = nextY;
-    else operator.vy = 0;
+    const proposedX = operator.x + operator.vx * delta / 1000 / width;
+    const proposedY = operator.y + operator.vy * delta / 1000 / height;
+    const nextX = Math.max(0.025, Math.min(0.975, proposedX));
+    const nextY = Math.max(0.84, Math.min(0.95, proposedY));
+    const blockedX = !canPlaceSpriteAt(operator, nextX, operator.y);
+    const resolvedX = blockedX ? operator.x : nextX;
+    const blockedY = !canPlaceSpriteAt(operator, resolvedX, nextY);
+
+    if (!blockedX) operator.x = nextX;
+    if (blockedX || nextX !== proposedX) operator.vx = 0;
+    if (!blockedY) operator.y = nextY;
+    if (blockedY || nextY !== proposedY) operator.vy = 0;
   }
 
   function selectTarget(type, index) {
@@ -739,8 +886,9 @@
     drawSky();
     if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
     drawWind();
-    sprites.turbines.forEach((turbine, index) => {
-      if (turbine.visible) drawSculpture(turbine, index);
+    sprites.turbines.forEach(drawWindTurbine);
+    sprites.mechanisms.forEach((mechanism, index) => {
+      if (mechanism.visible) drawSculpture(mechanism, index);
     });
     drawMirrors();
     sprites.gears.forEach(drawGear);
@@ -755,6 +903,7 @@
       sprites.sun,
       ...sprites.mirrors,
       ...sprites.turbines,
+      ...sprites.mechanisms,
       ...sprites.gears,
       ...sprites.collectors,
     ];

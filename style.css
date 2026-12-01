@@ -42,6 +42,7 @@ button, input { font: inherit; }
   width: 100%;
   height: 100%;
   display: block;
+  cursor: crosshair;
 }
 
 #garden:focus-visible { outline: 2px solid rgba(71, 127, 114, .75); outline-offset: -5px; }
@@ -300,7 +301,9 @@ h1 em { color: #709881; font-weight: 500; }
   .intro-copy { font-size: 12px; }
   .collection-note { margin-top: 23px; font-size: 7px; }
   .weather-pill { top: auto; right: 7%; bottom: 34%; padding: 9px 12px; }
-  .operator-controls { top: 39%; right: 6%; max-width: 205px; padding: 10px 12px; font-size: 8px; }
+  .operator-controls { top: 10%; right: 6%; max-width: 175px; gap: 2px; padding: 6px 8px; font-size: 6px; line-height: 1.2; }
+  .operator-controls strong { display: none; }
+  .operator-controls small { font-size: 7px; }
   .wind-panel { right: 6%; bottom: 10%; width: 205px; padding: 15px 16px 12px; }
   .footer-note { bottom: 19px; font-size: 6px; letter-spacing: 1px; }
   .sound-waves { display: none; }
