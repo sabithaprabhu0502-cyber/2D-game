@@ -45,13 +45,40 @@
   let elapsed = 0;
   let particles = [];
   const frameInterval = 1000 / 60;
-  const dayDuration = 90000;
+  const randomInRange = (min, max) => min + Math.random() * (max - min);
+  const level3Difficulty = Object.freeze({
+    level: 3,
+    name: "Advanced",
+    dayDuration: 62000,
+    daylightBeamThreshold: 0.14,
+    daylightIlluminationThreshold: 0.24,
+    beamAlignmentTolerance: 2,
+    collectorSpeedMultiplier: 1.65,
+    windIntervalMin: 2,
+    windIntervalMax: 4,
+    gustDurationMin: 1.1,
+    gustDurationMax: 2.2,
+    lullDurationMin: 1.4,
+    lullDurationMax: 2.7,
+    gustStrengthMin: 11,
+    gustStrengthMax: 18,
+    lullStrengthMin: 0.03,
+    lullStrengthMax: 0.16,
+    gustChance: 0.55,
+    gravityActionsPerShift: 4,
+    requiredWindBase: 20,
+    requiredLiveWind: 15,
+    requiredEnergy: 25,
+    requiredCollectorCharge: 40,
+    finalLightHoldSeconds: 2.5,
+  });
+  const dayDuration = level3Difficulty.dayDuration;
   const initialDayProgress = 0.15;
   const puzzleStages = [
-    { title: "Harness the east wind", hint: "Set wind to 18+ km/h, point it East, then turn the crank." },
-    { title: "Rotate gravity left", hint: "Gravity turns clockwise after every five successful actions." },
+    { title: "Harness the east wind", hint: `Set wind to ${level3Difficulty.requiredWindBase}+ km/h, point it East, then turn the crank.` },
+    { title: "Rotate gravity left", hint: `Gravity turns clockwise every ${level3Difficulty.gravityActionsPerShift} successful actions.` },
     { title: "Drive both collectors right", hint: "Set gravity Right and move both collectors along their tracks." },
-    { title: "Reflect light to both targets", hint: "Align both mirrors and hold sunlight on the moving collectors." },
+    { title: "Synchronize the mirror array", hint: "Align all three mirrors and satisfy every live objective together." },
   ];
   const gravityDirections = [
     { x: 0, y: 1, label: "Down", arrow: "↓" },
@@ -76,7 +103,7 @@
     windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
     mechanicalPower: Number(slider.value) / Number(slider.max),
     windEvent: "calm",
-    windEventCountdown: 4 + Math.random() * 5,
+    windEventCountdown: randomInRange(level3Difficulty.windIntervalMin, level3Difficulty.windIntervalMax),
     windEventRemaining: 0,
     windEventDuration: 0,
     windEventIntensity: 0,
@@ -90,6 +117,9 @@
     mechanicalStalled: false,
     stallReason: null,
     actionCount: 0,
+    difficultyLevel: level3Difficulty.level,
+    difficultyName: level3Difficulty.name,
+    difficultyConfig: level3Difficulty,
     collectorHealth: 100,
     mirrorAngle: 0,
     dayProgress: initialDayProgress,
@@ -113,8 +143,9 @@
     puzzleLightHold: 0,
     puzzleCompleted: false,
     mirrors: [
-      { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.14, y: 0.79, angle: -22, targetAngle: -22, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.39, y: 0.74, angle: 18, targetAngle: 18, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.52, y: 0.73, angle: -38, targetAngle: -38, tracking: false, collectorIndex: 1, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
     ],
     operator: {
       x: 0.08,
@@ -190,7 +221,7 @@
       }
       gameState.playerAction = action;
       gameState.actionCount += 1;
-      if (gameState.actionCount % 5 === 0) rotateGravityClockwise();
+      if (gameState.actionCount % level3Difficulty.gravityActionsPerShift === 0) rotateGravityClockwise();
     },
     setGravityDirection(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) {
@@ -458,7 +489,7 @@
         (track.velocity + gravityComponent * gameState.gravityAcceleration * seconds)
           * Math.pow(track.friction, seconds * 60)));
       const coordinate = horizontal ? collector.x : collector.y;
-      let next = coordinate + track.direction * track.speed * power * seconds
+      let next = coordinate + track.direction * track.speed * level3Difficulty.collectorSpeedMultiplier * power * seconds
         + track.velocity * seconds / dimension;
       if (next < track.min) {
         next = track.min;
@@ -619,10 +650,12 @@
     const beams = [];
     const illuminatedCollectors = new Set();
     gameState.collectorPositions.forEach((collector) => { collector.illuminated = false; });
+    gameState.mirrors.forEach((mirror) => { mirror.illuminated = false; });
 
-    if (sun.visible && gameState.daylight > 0.04) {
+    if (sun.visible && gameState.daylight > level3Difficulty.daylightBeamThreshold) {
       gameState.mirrors.forEach((mirror, index) => {
-        const collector = gameState.collectorPositions[index];
+        const collectorIndex = Number.isInteger(mirror.collectorIndex) ? mirror.collectorIndex : index;
+        const collector = gameState.collectorPositions[collectorIndex];
         if (!mirror.visible || !collector || !collector.visible) return;
 
         const mirrorX = width * mirror.x;
@@ -675,18 +708,21 @@
         const rayEndY = mirrorY + reflectedY * beamLength;
         const reflectedBlock = findFirstObstacleOnSegment(mirrorX, mirrorY, rayEndX, rayEndY);
         const reflectedBlockBeforeCollector = reflectedBlock && reflectedBlock.distance <= targetDistance;
-        const illuminated = gameState.daylight > 0.08
+        const illuminated = gameState.daylight > level3Difficulty.daylightIlluminationThreshold
           && targetDistance > 0
           && targetDistance < 650
-          && crossTrack <= collector.collisionRadius + 5
+          && crossTrack <= collector.collisionRadius + level3Difficulty.beamAlignmentTolerance
           && !incomingBlock
           && !reflectedBlockBeforeCollector;
         if (illuminated) {
           collector.illuminated = true;
-          illuminatedCollectors.add(index);
+          mirror.illuminated = true;
+          illuminatedCollectors.add(collectorIndex);
         }
 
         beams.push({
+          mirrorIndex: index,
+          collectorIndex,
           sourceX,
           sourceY,
           mirrorX,
@@ -1810,8 +1846,9 @@
       : `targets ${gameState.illuminatedCollectors.length}/${gameState.collectorPositions.length} lit`;
     if (selected && selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
-      const collectorState = gameState.illuminatedCollectors.includes(selected.index) ? "collector lit" : "collector unlit";
-      operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · ${collectorState} · ${targetStatus} · Score ${gameState.score}`;
+      const collectorIndex = Number.isInteger(mirror.collectorIndex) ? mirror.collectorIndex : selected.index;
+      const collectorState = mirror.illuminated ? "beam aligned" : "beam unaligned";
+      operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · Collector ${collectorIndex + 1} ${collectorState} · ${targetStatus} · Score ${gameState.score}`;
     } else if (selected && selected.type === "switch") {
       operatorStatus.textContent = `Switch ${selected.index + 1} ${gameState.switchStates[selected.index] ? "engaged" : "disengaged"} · Score ${gameState.score}`;
     } else if (selected && selected.type === "platform") {
@@ -1827,28 +1864,61 @@
     }
   }
 
+  function getLevel3FinalObjectives() {
+    return [
+      {
+        label: `East wind ${level3Difficulty.requiredWindBase}+ km/h`,
+        complete: gameState.windBaseStrength >= level3Difficulty.requiredWindBase
+          && gameState.windDirection.label === "E"
+          && gameState.windStrength >= level3Difficulty.requiredLiveWind,
+      },
+      { label: "gravity pointing Right", complete: gameState.gravityDirectionIndex === 3 },
+      {
+        label: `energy reserve at ${level3Difficulty.requiredEnergy}%`,
+        complete: !gameState.mechanicalStalled && gameState.energyReserve >= level3Difficulty.requiredEnergy,
+      },
+      {
+        label: "all three mirrors tracking and reflecting",
+        complete: gameState.mirrors.length === 3
+          && gameState.mirrors.every((mirror) => mirror.visible && mirror.tracking && mirror.illuminated),
+      },
+      {
+        label: `each collector charged to ${level3Difficulty.requiredCollectorCharge}%`,
+        complete: gameState.collectorPositions.every(
+          (collector) => collector.visible && collector.energy >= level3Difficulty.requiredCollectorCharge,
+        ),
+      },
+      { label: "both collectors illuminated together", complete: gameState.dualTargetsLit },
+    ];
+  }
+
   function getPuzzleInstruction() {
     if (gameState.puzzleCompleted) {
       return "All four systems are synchronized. The garden puzzle is complete.";
     }
 
     if (gameState.puzzleStep === 0) {
-      if (gameState.windBaseStrength < 18) return `Raise wind to 18 km/h · current ${Math.round(gameState.windBaseStrength)}.`;
+      if (gameState.windBaseStrength < level3Difficulty.requiredWindBase) {
+        return `Raise wind to ${level3Difficulty.requiredWindBase} km/h · current ${Math.round(gameState.windBaseStrength)}.`;
+      }
       if (gameState.windDirection.label !== "E") return "Turn the wind-direction control until it points East.";
-      if (gameState.windStrength < 12) return "Wait for the wind lull to pass so the mechanism has enough power.";
+      if (gameState.windStrength < level3Difficulty.requiredLiveWind) return "Wait for the wind lull to pass so the mechanism has enough power.";
       if (gameState.crankMomentum < 20) return "Turn the crank once to store mechanical power.";
     } else if (gameState.puzzleStep === 1) {
-      const actionsToShift = 5 - gameState.actionCount % 5;
+      const actionsToShift = level3Difficulty.gravityActionsPerShift
+        - gameState.actionCount % level3Difficulty.gravityActionsPerShift;
       return `Current gravity: ${gameState.gravityDirection.label} · ${actionsToShift} action${actionsToShift === 1 ? "" : "s"} until the next clockwise shift.`;
     } else if (gameState.puzzleStep === 2) {
       if (gameState.gravityDirectionIndex !== 3) return `Set gravity to Right · current: ${gameState.gravityDirection.label}.`;
       return "Use rightward gravity to move both collectors at least a quarter-track to the right.";
     } else if (gameState.puzzleStep === 3) {
-      if (gameState.windBaseStrength < 18) return "Keep wind at 18 km/h or higher.";
-      if (gameState.windDirection.label !== "E") return "Point the wind East to keep the mechanism powered.";
-      if (gameState.windStrength < 12) return "Wait for the wind to recover before holding both beams.";
-      if (!gameState.dualTargetsLit) return "Align both mirrors, track collectors with T, and use switches to clear blocked beams.";
-      return `Both targets are lit · hold for ${Math.ceil(Math.max(0, 1.5 - gameState.puzzleLightHold))} more second(s).`;
+      const objectives = getLevel3FinalObjectives();
+      const completedObjectives = objectives.filter((objective) => objective.complete).length;
+      const missingObjective = objectives.find((objective) => !objective.complete);
+      if (missingObjective) {
+        return `${completedObjectives}/${objectives.length} simultaneous objectives · need ${missingObjective.label}.`;
+      }
+      return `All ${objectives.length} objectives active · hold for ${Math.ceil(Math.max(0, level3Difficulty.finalLightHoldSeconds - gameState.puzzleLightHold))} more second(s).`;
     }
 
     return puzzleStages[gameState.puzzleStep].hint;
@@ -1878,9 +1948,9 @@
     const wasCompleted = gameState.puzzleCompleted;
 
     if (gameState.puzzleStep === 0) {
-      const windReady = gameState.windBaseStrength >= 18
+      const windReady = gameState.windBaseStrength >= level3Difficulty.requiredWindBase
         && gameState.windDirection.label === "E"
-        && gameState.windStrength >= 12
+        && gameState.windStrength >= level3Difficulty.requiredLiveWind
         && gameState.crankMomentum >= 20;
       if (windReady) {
         gameState.puzzleStep = 1;
@@ -1904,14 +1974,11 @@
         gameState.score += 5;
       }
     } else if (gameState.puzzleStep === 3) {
-      const alignmentReady = gameState.windBaseStrength >= 18
-        && gameState.windDirection.label === "E"
-        && gameState.windStrength >= 12
-        && gameState.dualTargetsLit;
+      const alignmentReady = getLevel3FinalObjectives().every((objective) => objective.complete);
       gameState.puzzleLightHold = alignmentReady
         ? gameState.puzzleLightHold + Math.max(0, delta) / 1000
         : 0;
-      if (gameState.puzzleLightHold >= 1.5) {
+      if (gameState.puzzleLightHold >= level3Difficulty.finalLightHoldSeconds) {
         gameState.puzzleCompleted = true;
         gameState.currentPhase = "puzzle-complete";
         gameState.score += 50;
@@ -2172,21 +2239,24 @@
       gameState.windEventCountdown -= seconds;
       if (gameState.windEventCountdown > 0) return;
 
-      gameState.windEvent = Math.random() < 0.62 ? "gust" : "lull";
+      gameState.windEvent = Math.random() < level3Difficulty.gustChance ? "gust" : "lull";
       gameState.windEventDuration = gameState.windEvent === "gust"
-        ? 2.2 + Math.random() * 2.4
-        : 3 + Math.random() * 3;
+        ? randomInRange(level3Difficulty.gustDurationMin, level3Difficulty.gustDurationMax)
+        : randomInRange(level3Difficulty.lullDurationMin, level3Difficulty.lullDurationMax);
       gameState.windEventRemaining = gameState.windEventDuration;
       gameState.windEventStrengthModifier = gameState.windEvent === "gust"
-        ? 6 + Math.random() * 10
-        : 0.08 + Math.random() * 0.2;
+        ? randomInRange(level3Difficulty.gustStrengthMin, level3Difficulty.gustStrengthMax)
+        : randomInRange(level3Difficulty.lullStrengthMin, level3Difficulty.lullStrengthMax);
     } else {
       gameState.windEventRemaining = Math.max(0, gameState.windEventRemaining - seconds);
       if (gameState.windEventRemaining === 0) {
         gameState.windEvent = "calm";
         gameState.windEventDuration = 0;
         gameState.windEventStrengthModifier = 0;
-        gameState.windEventCountdown = 6 + Math.random() * 7;
+        gameState.windEventCountdown = randomInRange(
+          level3Difficulty.windIntervalMin,
+          level3Difficulty.windIntervalMax,
+        );
       }
     }
 
