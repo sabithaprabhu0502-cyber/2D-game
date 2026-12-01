@@ -439,7 +439,7 @@ h1 em { color: #709881; font-weight: 500; }
   grid-template-rows: 72px minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
-  min-height: 520px;
+  min-height: 0;
 }
 
 #garden {
@@ -476,7 +476,7 @@ h1 em { color: #709881; font-weight: 500; }
 .topbar-gravity { gap: 5px; white-space: nowrap; }
 .topbar-gravity #gravity-label { font-size: 8px; }
 .topbar-actions { display: flex; align-items: center; gap: 7px; }
-.topbar-actions .sound-button, .restart-button {
+.topbar-actions .sound-button, .sound-toggle, .restart-button {
   min-height: 34px;
   padding: 7px 10px;
   border: 1px solid rgba(68, 103, 99, .2);
@@ -489,6 +489,8 @@ h1 em { color: #709881; font-weight: 500; }
   cursor: pointer;
 }
 .topbar-actions .sound-button { gap: 6px; }
+.sound-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.sound-toggle-icon { color: #638576; font-size: 13px; }
 .restart-button { display: inline-flex; align-items: center; gap: 5px; }
 .restart-button:first-letter { font-size: 15px; }
 .topbar-actions button:hover, .topbar-actions button:focus-visible { border-color: rgba(68, 103, 99, .52); background: #f4f8f2; }
@@ -502,7 +504,9 @@ h1 em { color: #709881; font-weight: 500; }
   grid-template-columns: minmax(190px, .9fr) minmax(240px, 1.15fr) minmax(220px, 1fr) minmax(170px, .8fr);
   gap: 10px;
   align-items: stretch;
+  max-height: 36vh;
   min-width: 0;
+  overflow-y: auto;
   padding: 10px 24px;
   border-top: 1px solid rgba(86, 118, 106, .15);
   background: rgba(248, 251, 247, .96);
@@ -563,12 +567,14 @@ h1 em { color: #709881; font-weight: 500; }
 .score-final { font-size: 7px; }
 
 @media (max-width: 1000px) {
-  .topbar { grid-template-columns: minmax(130px, .8fr) minmax(130px, 1fr) auto; gap: 12px; padding-inline: 16px; }
+  .topbar { grid-template-columns: minmax(130px, .8fr) minmax(130px, 1fr) auto auto; gap: 8px; padding-inline: 12px; }
+  .topbar-stats { gap: 12px; }
+  .topbar-actions .sound-button, .sound-toggle, .restart-button { padding-inline: 7px; }
   .game-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 16px; gap: 8px; }
 }
 
 @media (max-width: 700px) {
-  .game { grid-template-rows: 76px minmax(0, 1fr) auto; min-height: 500px; }
+  .game { grid-template-rows: 76px minmax(0, 1fr) auto; min-height: 0; }
   .topbar {
     grid-template-columns: minmax(92px, auto) minmax(0, 1fr) 60px;
     grid-template-rows: 1fr 1fr;
@@ -590,9 +596,9 @@ h1 em { color: #709881; font-weight: 500; }
   .topbar-gravity #gravity-arrow { min-width: 8px; font-size: 11px; }
   .topbar-gravity #gravity-label { font-size: 6px; }
   .topbar-actions { grid-column: 3; grid-row: 1 / span 2; display: grid; gap: 4px; }
-  .topbar-actions .sound-button, .restart-button { justify-content: center; min-height: 28px; padding: 4px; font-size: 6px; }
+  .topbar-actions .sound-button, .sound-toggle, .restart-button { justify-content: center; min-height: 28px; padding: 4px; font-size: 6px; }
   .topbar-actions .motion-icon { font-size: 9px; }
-  .game-dock { max-height: 43vh; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .game-dock { max-height: 43vh; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 8px; overscroll-behavior: contain; }
   .wind-panel, .operator-controls, .energy-panel, .score-panel { padding: 7px 8px; border-radius: 8px; }
   .wind-title { gap: 4px; font-size: 6px; letter-spacing: .7px; }
   .wind-status { gap: 4px; font-size: 5px; letter-spacing: .5px; }
