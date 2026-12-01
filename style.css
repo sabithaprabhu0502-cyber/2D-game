@@ -235,7 +235,9 @@ h1 em { color: #709881; font-weight: 500; }
 .wind-reading { gap: 5px; margin: 12px 0 5px; color: #375654; }
 .wind-reading #wind-value { font: 500 34px/1 "Manrope", sans-serif; letter-spacing: -1.5px; }
 .wind-unit { align-self: flex-end; padding-bottom: 4px; color: #82938d; font-size: 10px; }
-.wind-direction { margin-left: auto; align-self: flex-end; padding-bottom: 5px; color: #7c9188; font-size: 9px; letter-spacing: .7px; }
+.wind-direction { display: flex; align-items: center; gap: 4px; margin-left: auto; align-self: flex-end; padding: 0 0 5px; border: 0; background: transparent; color: #7c9188; font: inherit; font-size: 9px; letter-spacing: .7px; cursor: pointer; }
+.wind-direction:focus-visible { outline: 2px solid #718f84; outline-offset: 3px; border-radius: 3px; }
+#wind-direction-arrow { display: inline-block; font-size: 13px; transition: transform 180ms ease; }
 .wind-slider {
   display: block;
   width: 100%;

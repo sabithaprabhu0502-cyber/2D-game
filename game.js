@@ -2,6 +2,9 @@
   const canvas = document.getElementById("garden");
   const ctx = canvas.getContext("2d");
   const slider = document.getElementById("wind-speed");
+  const windDirectionButton = document.getElementById("wind-direction");
+  const windDirectionLabel = document.getElementById("wind-direction-label");
+  const windDirectionArrow = document.getElementById("wind-direction-arrow");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
   const motionToggle = document.getElementById("motion-toggle");
@@ -22,15 +25,17 @@
   const initialDayProgress = 0.15;
 
   const sculptures = [
-    { x: 0.28, y: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
-    { x: 0.53, y: 0.79, size: 1, kind: "petal", color: "#718f84", accent: "#c5cfad", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
-    { x: 0.76, y: 0.81, size: 0.69, kind: "orb", color: "#d1a96b", accent: "#e5d7b6", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
+    { x: 0.28, y: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25, rotation: 0 },
+    { x: 0.53, y: 0.79, size: 1, kind: "petal", color: "#718f84", accent: "#c5cfad", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25, rotation: 0 },
+    { x: 0.76, y: 0.81, size: 0.69, kind: "orb", color: "#d1a96b", accent: "#e5d7b6", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25, rotation: 0 },
   ];
 
   const gameState = {
     playerAction: null,
     gravityDirection: { x: 0, y: 1 },
     windStrength: Number(slider.value),
+    windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+    mechanicalPower: Number(slider.value) / Number(slider.max),
     actionCount: 0,
     collectorHealth: 100,
     mirrorAngle: 0,
@@ -76,12 +81,12 @@
     sun: { x: 0.094, y: 0.48, visible: true, frame: 0, frameCount: 4, frameDuration: 240 },
     mirrors: gameState.mirrors,
     turbines: [
-      { x: 0.10, y: 0.69, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
-      { x: 0.65, y: 0.63, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
-      { x: 0.93, y: 0.68, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
+      { x: 0.10, y: 0.69, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25, rotation: 0 },
+      { x: 0.65, y: 0.63, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25, rotation: 0 },
+      { x: 0.93, y: 0.68, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25, rotation: 0 },
     ],
     mechanisms: sculptures,
-    gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17 }],
+    gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17, rotation: 0 }],
     collectors: gameState.collectorPositions,
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
   };
@@ -117,6 +122,21 @@
       }
       slider.value = String(strength);
       updateWind();
+    },
+    setWindDirection(degrees) {
+      if (!Number.isFinite(degrees)) throw new TypeError("Wind direction must be a finite angle.");
+      const normalizedDegrees = ((degrees % 360) + 360) % 360;
+      const radians = normalizedDegrees * Math.PI / 180;
+      const directionNames = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+      const nearestDirection = Math.round(normalizedDegrees / 45) % directionNames.length;
+      gameState.windDirection = {
+        degrees: normalizedDegrees,
+        label: directionNames[nearestDirection],
+        x: Math.sin(radians),
+        y: -Math.cos(radians),
+      };
+      updateWindDirectionDisplay();
+      draw();
     },
     setCollectorHealth(health) {
       if (!Number.isFinite(health) || health < 0 || health > 100) {
@@ -597,15 +617,23 @@
     if (gameState.windStrength < 2) return;
     ctx.save();
     ctx.lineWidth = 1;
+    const direction = gameState.windDirection;
     for (const particle of particles) {
       const speed = 16 + gameState.windStrength * 2.8;
-      const x = (particle.x + elapsed * speed / 1000) % (width + 60) - 30;
-      const y = particle.y + Math.sin(elapsed * 0.0007 + particle.phase) * 8;
+      const travel = elapsed * speed / 1000;
+      const sway = Math.sin(elapsed * 0.0007 + particle.phase) * 8;
+      const x = ((particle.x + direction.x * travel - direction.y * sway) % width + width) % width;
+      const y = ((particle.y + direction.y * travel + direction.x * sway) % height + height) % height;
       const alpha = 0.12 + Math.min(gameState.windStrength / 90, 0.13);
       ctx.strokeStyle = `rgba(255,255,245,${alpha})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + particle.length * 0.45, y - 2, x + particle.length, y);
+      ctx.quadraticCurveTo(
+        x + direction.x * particle.length * 0.45 - direction.y * 2,
+        y + direction.y * particle.length * 0.45 + direction.x * 2,
+        x + direction.x * particle.length,
+        y + direction.y * particle.length,
+      );
       ctx.stroke();
     }
     ctx.restore();
@@ -655,9 +683,8 @@
     const baseX = width * item.x;
     const groundY = height * item.y;
     const scale = Math.min(width / 900, height / 620) * item.size;
-    const rotation = elapsed * (0.00018 + gameState.windStrength * 0.000045
-      + (gameState.mechanismActive[index] ? 0.0012 : 0)) * (index % 2 ? -1 : 1);
-    const sway = Math.sin(elapsed * 0.0012 + index * 2) * (0.025 + gameState.windStrength * 0.001);
+    const rotation = item.rotation;
+    const sway = Math.sin(item.rotation + index * 2) * gameState.mechanicalPower * 0.06;
     const stemHeight = 155 * scale;
 
     ctx.save();
@@ -806,7 +833,7 @@
     ctx.lineTo(x + 7, baseY);
     ctx.stroke();
     ctx.translate(x, hubY);
-    ctx.rotate(elapsed * (0.0007 + gameState.windStrength * 0.00009) + turbine.frame * Math.PI / 4);
+    ctx.rotate(turbine.rotation);
     ctx.fillStyle = "#dce8d9";
     ctx.strokeStyle = "#718a79";
     ctx.lineWidth = 1.5;
@@ -830,7 +857,7 @@
     if (!gear.visible) return;
     ctx.save();
     ctx.translate(width * gear.x, height * gear.y);
-    ctx.rotate(gear.frame * Math.PI / 4);
+    ctx.rotate(gear.rotation);
     ctx.strokeStyle = "rgba(95, 119, 101, .62)";
     ctx.lineWidth = 2;
     for (let tooth = 0; tooth < 12; tooth++) {
@@ -1258,6 +1285,7 @@
       elapsed += delta;
       advanceSpriteFrames(delta);
     }
+    advanceWindMechanism(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
@@ -1279,10 +1307,41 @@
 
   function updateWind() {
     gameState.windStrength = Number(slider.value);
+    gameState.mechanicalPower = gameState.windStrength / Number(slider.max);
     windValue.textContent = String(gameState.windStrength);
     slider.setAttribute("aria-valuetext", `${gameState.windStrength} kilometers per hour`);
     slider.style.setProperty("--progress", `${(gameState.windStrength / Number(slider.max)) * 100}%`);
     windState.textContent = gameState.windStrength < 5 ? "STILL" : gameState.windStrength < 18 ? "GENTLE" : gameState.windStrength < 25 ? "BREEZY" : "GUSTY";
+  }
+
+  function updateWindDirectionDisplay() {
+    const { degrees, label } = gameState.windDirection;
+    windDirectionLabel.textContent = label;
+    windDirectionArrow.style.transform = `rotate(${degrees}deg)`;
+    windDirectionButton.setAttribute("aria-label", `Wind direction ${label}; activate to change`);
+  }
+
+  function advanceWindMechanism(delta) {
+    const maximum = Number(slider.max);
+    const power = maximum > 0 ? gameState.windStrength / maximum : 0;
+    gameState.mechanicalPower = power;
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver || power === 0) return;
+
+    const { x, y } = gameState.windDirection;
+    const direction = Math.abs(x) > 0.001 ? Math.sign(x) : y < 0 ? 1 : -1;
+    const rotationStep = direction * power * 3.6 * delta / 1000;
+    sprites.turbines.forEach((turbine) => {
+      if (turbine.visible) turbine.rotation += rotationStep;
+    });
+    sprites.gears.forEach((gear, index) => {
+      if (gear.visible) gear.rotation -= rotationStep * (index + 1);
+    });
+    sprites.mechanisms.forEach((mechanism, index) => {
+      if (!mechanism.visible) return;
+      const directionMultiplier = index % 2 ? -1 : 1;
+      const activityMultiplier = gameState.mechanismActive[index] ? 1.6 : 0.65;
+      mechanism.rotation += rotationStep * directionMultiplier * activityMultiplier;
+    });
   }
 
   function updateMotionButton() {
@@ -1292,6 +1351,10 @@
   }
 
   slider.addEventListener("input", updateWind);
+  windDirectionButton.addEventListener("click", () => {
+    const nextDirection = (Math.round(gameState.windDirection.degrees / 45) * 45 + 45) % 360;
+    window.gameControls.setWindDirection(nextDirection);
+  });
   canvas.addEventListener("pointerdown", (event) => {
     if (gameState.isPaused || gameState.gameOver) return;
     mirrorDrag = null;
@@ -1409,6 +1472,7 @@
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
 
   updateWind();
+  updateWindDirectionDisplay();
   updateMotionButton();
   resize();
   window.requestAnimationFrame(animate);
