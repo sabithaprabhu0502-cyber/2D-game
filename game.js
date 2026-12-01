@@ -61,10 +61,11 @@
     lightDirection: { x: 0, y: 1 },
     lightBeams: [],
     illuminatedCollectors: [],
+    dualTargetsLit: false,
+    dualTargetCount: 0,
     mirrors: [
-      { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.92, y: 0.79, angle: -5, targetAngle: -5, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
     ],
     operator: {
       x: 0.08,
@@ -84,9 +85,8 @@
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
     collectorPositions: [
-      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1, velocity: 0, friction: 0.985, restitution: 0.35 } },
-      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
-      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
+      { x: 0.34, y: 0.87, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.87, speed: 0.065, direction: 1, velocity: 0, friction: 0.985, restitution: 0.35 } },
+      { x: 0.61, y: 0.93, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.57, max: 0.65, fixed: 0.93, speed: 0.06, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
     ],
     score: 0,
     currentPhase: "garden",
@@ -491,8 +491,8 @@
 
     if (sun.visible && gameState.daylight > 0.04) {
       gameState.mirrors.forEach((mirror, index) => {
-        const collector = gameState.collectorPositions[index % gameState.collectorPositions.length];
-        if (!mirror.visible || !collector.visible) return;
+        const collector = gameState.collectorPositions[index];
+        if (!mirror.visible || !collector || !collector.visible) return;
 
         const mirrorX = width * mirror.x;
         const mirrorY = height * mirror.y - 34;
@@ -544,7 +544,7 @@
           && crossTrack <= collector.collisionRadius + 5;
         if (illuminated) {
           collector.illuminated = true;
-          illuminatedCollectors.add(index % gameState.collectorPositions.length);
+          illuminatedCollectors.add(index);
         }
 
         const beamLength = Math.min(700, Math.max(120, targetDistance + 24));
@@ -565,6 +565,14 @@
 
     gameState.lightBeams = beams;
     gameState.illuminatedCollectors = Array.from(illuminatedCollectors);
+    const bothTargetsLit = gameState.collectorPositions.length === 2
+      && illuminatedCollectors.size === 2;
+    if (bothTargetsLit && !gameState.dualTargetsLit) {
+      gameState.score += 25;
+      gameState.dualTargetCount += 1;
+    }
+    const dualTargetStateChanged = bothTargetsLit !== gameState.dualTargetsLit;
+    gameState.dualTargetsLit = bothTargetsLit;
     if (delta > 0) {
       const seconds = delta / 1000;
       gameState.collectorPositions.forEach((collector) => {
@@ -572,7 +580,9 @@
         collector.energy = Math.max(0, Math.min(100, collector.energy + rate * seconds));
       });
     }
-    if (gameState.illuminatedCollectors.join(",") !== previousIlluminated) updateOperatorStatus();
+    if (gameState.illuminatedCollectors.join(",") !== previousIlluminated || dualTargetStateChanged) {
+      updateOperatorStatus();
+    }
     if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
       gameState.mirrorAngle = gameState.mirrors[gameState.selectedTarget.index].angle;
     }
@@ -1336,14 +1346,17 @@
   function updateOperatorStatus() {
     if (!operatorStatus) return;
     const selected = gameState.selectedTarget;
+    const targetStatus = gameState.dualTargetsLit
+      ? "dual target lit"
+      : `targets ${gameState.illuminatedCollectors.length}/${gameState.collectorPositions.length} lit`;
     if (selected && selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
       const collectorState = gameState.illuminatedCollectors.includes(selected.index) ? "collector lit" : "collector unlit";
-      operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · ${collectorState} · Score ${gameState.score}`;
+      operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · ${collectorState} · ${targetStatus} · Score ${gameState.score}`;
     } else if (selected) {
       operatorStatus.textContent = `Sculpture ${selected.index + 1} selected · ${gameState.mechanismActive[selected.index] ? "running" : "idle"} · Score ${gameState.score}`;
     } else {
-      operatorStatus.textContent = `${gameState.dayPhase} · ${Math.round(gameState.daylight * 100)}% daylight · Score ${gameState.score}`;
+      operatorStatus.textContent = `${gameState.dayPhase} · ${Math.round(gameState.daylight * 100)}% daylight · ${targetStatus} · Score ${gameState.score}`;
     }
   }
 
@@ -1681,5 +1694,6 @@
   applyGravityDirection(gameState.gravityDirectionIndex);
   updateMotionButton();
   resize();
+  updateOperatorStatus();
   window.requestAnimationFrame(animate);
 })();
