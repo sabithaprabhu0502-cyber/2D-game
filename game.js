@@ -18,6 +18,8 @@
   let elapsed = 0;
   let particles = [];
   const frameInterval = 1000 / 60;
+  const dayDuration = 90000;
+  const initialDayProgress = 0.15;
 
   const sculptures = [
     { x: 0.28, y: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
@@ -32,10 +34,17 @@
     actionCount: 0,
     collectorHealth: 100,
     mirrorAngle: 0,
+    dayProgress: initialDayProgress,
+    dayPhase: "dawn",
+    daylight: Math.sin(Math.PI * initialDayProgress),
+    sunPosition: { x: 0.094, y: 0.48 },
+    lightDirection: { x: 0, y: 1 },
+    lightBeams: [],
+    illuminatedCollectors: [],
     mirrors: [
-      { x: 0.14, y: 0.79, angle: -12, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.39, y: 0.79, angle: 8, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.92, y: 0.79, angle: -5, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.14, y: 0.79, angle: -12, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.39, y: 0.79, angle: 8, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.92, y: 0.79, angle: -5, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
     ],
     operator: {
       x: 0.08,
@@ -68,7 +77,7 @@
 
   const sprites = {
     player: gameState.operator,
-    sun: { x: 0.76, y: 0.23, visible: true, frame: 0, frameCount: 4, frameDuration: 240 },
+    sun: { x: 0.094, y: 0.48, visible: true, frame: 0, frameCount: 4, frameDuration: 240 },
     mirrors: gameState.mirrors,
     turbines: [
       { x: 0.10, y: 0.69, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25 },
@@ -120,13 +129,44 @@
     },
     setMirrorAngle(angle) {
       if (!Number.isFinite(angle)) throw new TypeError("Mirror angle must be a finite number.");
-      gameState.mirrorAngle = angle;
-      if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
-        gameState.mirrors[gameState.selectedTarget.index].angle = angle;
-      } else {
-        gameState.mirrors.forEach((mirror) => { mirror.angle = angle; });
+      const normalizedAngle = normalizeMirrorAngle(angle);
+      const affectedMirrors = gameState.selectedTarget && gameState.selectedTarget.type === "mirror"
+        ? [gameState.mirrors[gameState.selectedTarget.index]]
+        : gameState.mirrors;
+      if (affectedMirrors.some((mirror) => !canPlaceSpriteAt(mirror, mirror.x, mirror.y, normalizedAngle))) {
+        throw new RangeError("Mirror angle would overlap another sprite.");
       }
+      gameState.mirrorAngle = normalizedAngle;
+      if (affectedMirrors.length === 1 && gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
+        const mirror = affectedMirrors[0];
+        mirror.angle = normalizedAngle;
+        mirror.tracking = false;
+      } else {
+        affectedMirrors.forEach((mirror) => {
+          mirror.angle = normalizedAngle;
+          mirror.tracking = false;
+        });
+      }
+      updateSunlight(0);
       updateOperatorStatus();
+      draw();
+    },
+    setMirrorTracking(index, tracking) {
+      if (!Number.isInteger(index) || index < 0 || index >= gameState.mirrors.length) {
+        throw new RangeError("Mirror index is out of range.");
+      }
+      if (typeof tracking !== "boolean") throw new TypeError("Tracking state must be a boolean.");
+      gameState.mirrors[index].tracking = tracking;
+      updateSunlight(0);
+      updateOperatorStatus();
+      draw();
+    },
+    setDayProgress(progress) {
+      if (!Number.isFinite(progress) || progress < 0 || progress > 1) {
+        throw new RangeError("Day progress must be between 0 and 1.");
+      }
+      gameState.dayProgress = progress;
+      updateSunlight(0);
       draw();
     },
     setCollectorPosition(index, x, y) {
@@ -141,6 +181,7 @@
       }
       gameState.collectorPositions[index].x = x;
       gameState.collectorPositions[index].y = y;
+      updateSunlight(0);
       draw();
     },
     setSpritePosition(group, index, x, y) {
@@ -165,6 +206,7 @@
         gameState.collectorPositions[index].x = x;
         gameState.collectorPositions[index].y = y;
       }
+      updateSunlight(0);
       draw();
     },
     setSpriteVisibility(group, index, visible) {
@@ -189,6 +231,7 @@
         gameState.operator.target = null;
         updateOperatorStatus();
       }
+      updateSunlight(0);
       draw();
     },
     setScore(score) {
@@ -230,6 +273,7 @@
       phase: (index * 2.37) % (Math.PI * 2),
       length: 10 + (index % 4) * 4,
     }));
+    updateSunlight(0);
     draw();
   }
 
@@ -255,6 +299,128 @@
     ctx.restore();
   }
 
+  function getCollectorPosition(collector, index) {
+    const drift = elapsed * 0.0014 + index * 2;
+    return {
+      x: width * collector.x + Math.sin(drift) * 5,
+      y: height * collector.y + Math.cos(drift) * 3,
+    };
+  }
+
+  function normalizeMirrorAngle(angle) {
+    return ((angle % 180) + 180) % 180;
+  }
+
+  function updateSunlight(delta) {
+    if (delta > 0) {
+      gameState.dayProgress = Math.min(1, gameState.dayProgress + delta / dayDuration);
+    }
+
+    const progress = gameState.dayProgress;
+    const previousPhase = gameState.dayPhase;
+    const sun = sprites.sun;
+    sun.x = -0.08 + 1.16 * progress;
+    sun.y = 0.68 - 0.44 * Math.sin(Math.PI * progress);
+    sun.visible = progress < 1;
+    gameState.sunPosition = { x: sun.x, y: sun.y };
+    gameState.daylight = Math.max(0, Math.sin(Math.PI * progress));
+    gameState.dayPhase = progress < 0.22 ? "dawn"
+      : progress < 0.45 ? "morning"
+        : progress < 0.62 ? "midday"
+          : progress < 0.84 ? "afternoon"
+            : "dusk";
+    if (gameState.dayPhase !== previousPhase) updateOperatorStatus();
+
+    const lightX = (0.5 - sun.x) * width;
+    const lightY = (0.88 - sun.y) * height;
+    const lightLength = Math.hypot(lightX, lightY) || 1;
+    gameState.lightDirection = { x: lightX / lightLength, y: lightY / lightLength };
+
+    const previousIlluminated = gameState.illuminatedCollectors.join(",");
+    const beams = [];
+    const illuminatedCollectors = new Set();
+    gameState.collectorPositions.forEach((collector) => { collector.illuminated = false; });
+
+    if (sun.visible && gameState.daylight > 0.04) {
+      gameState.mirrors.forEach((mirror, index) => {
+        const collector = gameState.collectorPositions[index % gameState.collectorPositions.length];
+        if (!mirror.visible || !collector.visible) return;
+
+        const mirrorX = width * mirror.x;
+        const mirrorY = height * mirror.y - 34;
+        const collectorPoint = getCollectorPosition(collector, index % gameState.collectorPositions.length);
+        const sourceX = width * sun.x;
+        const sourceY = height * sun.y;
+        const toSourceX = sourceX - mirrorX;
+        const toSourceY = sourceY - mirrorY;
+        const toCollectorX = collectorPoint.x - mirrorX;
+        const toCollectorY = collectorPoint.y - mirrorY;
+        const sourceLength = Math.hypot(toSourceX, toSourceY) || 1;
+        const collectorLength = Math.hypot(toCollectorX, toCollectorY) || 1;
+        const sourceDirectionX = toSourceX / sourceLength;
+        const sourceDirectionY = toSourceY / sourceLength;
+        const targetDirectionX = toCollectorX / collectorLength;
+        const targetDirectionY = toCollectorY / collectorLength;
+
+        if (mirror.tracking) {
+          const normalX = sourceDirectionX + targetDirectionX;
+          const normalY = sourceDirectionY + targetDirectionY;
+          const desiredAngle = Math.hypot(normalX, normalY) > 0.0001
+            ? Math.atan2(normalY, normalX) - Math.PI / 2
+            : Math.atan2(targetDirectionY, targetDirectionX);
+          const desiredDegrees = normalizeMirrorAngle(desiredAngle * 180 / Math.PI);
+          const currentDegrees = normalizeMirrorAngle(mirror.angle);
+          let difference = desiredDegrees - currentDegrees;
+          if (difference > 90) difference -= 180;
+          if (difference < -90) difference += 180;
+          const blend = delta === 0 ? 1 : Math.min(1, delta * 0.006);
+          const nextAngle = normalizeMirrorAngle(currentDegrees + difference * blend);
+          if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
+        }
+
+        const incomingX = -sourceDirectionX;
+        const incomingY = -sourceDirectionY;
+        const angle = mirror.angle * Math.PI / 180;
+        const normalX = -Math.sin(angle);
+        const normalY = Math.cos(angle);
+        const incidence = incomingX * normalX + incomingY * normalY;
+        const reflectedX = incomingX - 2 * incidence * normalX;
+        const reflectedY = incomingY - 2 * incidence * normalY;
+        const targetDistance = toCollectorX * reflectedX + toCollectorY * reflectedY;
+        const crossTrack = Math.abs(toCollectorX * reflectedY - toCollectorY * reflectedX);
+        const illuminated = gameState.daylight > 0.08
+          && targetDistance > 0
+          && targetDistance < 650
+          && crossTrack <= collector.collisionRadius + 5;
+        if (illuminated) {
+          collector.illuminated = true;
+          illuminatedCollectors.add(index % gameState.collectorPositions.length);
+        }
+
+        const beamLength = Math.min(700, Math.max(120, targetDistance + 24));
+        beams.push({
+          sourceX,
+          sourceY,
+          mirrorX,
+          mirrorY,
+          endX: mirrorX + reflectedX * beamLength,
+          endY: mirrorY + reflectedY * beamLength,
+          collectorX: collectorPoint.x,
+          collectorY: collectorPoint.y,
+          intensity: gameState.daylight,
+          illuminated,
+        });
+      });
+    }
+
+    gameState.lightBeams = beams;
+    gameState.illuminatedCollectors = Array.from(illuminatedCollectors);
+    if (gameState.illuminatedCollectors.join(",") !== previousIlluminated) updateOperatorStatus();
+    if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
+      gameState.mirrorAngle = gameState.mirrors[gameState.selectedTarget.index].angle;
+    }
+  }
+
   function drawSky() {
     const sky = ctx.createLinearGradient(0, 0, 0, height);
     sky.addColorStop(0, "#dcebed");
@@ -262,6 +428,8 @@
     sky.addColorStop(1, "#e1eadc");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = `rgba(37, 49, 68, ${(1 - gameState.daylight) * 0.25})`;
+    ctx.fillRect(0, 0, width, height * 0.76);
 
     const sun = sprites.sun;
     if (sun.visible) {
@@ -270,14 +438,14 @@
       const sunRadius = Math.max(19, height * 0.034);
       const pulse = 1 + sun.frame * 0.015;
       const glow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.min(width, height) * 0.29);
-      glow.addColorStop(0, "rgba(255, 241, 197, .49)");
+      glow.addColorStop(0, `rgba(255, 241, 197, ${0.49 * gameState.daylight})`);
       glow.addColorStop(1, "rgba(255, 241, 197, 0)");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height * 0.7);
       ctx.save();
       ctx.translate(sunX, sunY);
       ctx.rotate(sun.frame * Math.PI / 8);
-      ctx.strokeStyle = "rgba(244, 211, 140, .42)";
+      ctx.strokeStyle = `rgba(244, 211, 140, ${0.42 * gameState.daylight})`;
       ctx.lineWidth = 2;
       for (let ray = 0; ray < 8; ray++) {
         ctx.rotate(Math.PI / 4);
@@ -289,7 +457,7 @@
       ctx.restore();
       ctx.beginPath();
       ctx.arc(sunX, sunY, sunRadius * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255, 239, 191, .58)";
+      ctx.fillStyle = `rgba(255, 239, 191, ${0.58 * gameState.daylight})`;
       ctx.fill();
     }
 
@@ -395,6 +563,46 @@
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  function drawLightBeams() {
+    gameState.lightBeams.forEach((beam) => {
+      const alpha = Math.min(1, 0.18 + beam.intensity * 0.62);
+      ctx.save();
+      const incoming = ctx.createLinearGradient(beam.sourceX, beam.sourceY, beam.mirrorX, beam.mirrorY);
+      incoming.addColorStop(0, `rgba(255, 238, 177, ${alpha * 0.12})`);
+      incoming.addColorStop(1, `rgba(255, 238, 177, ${alpha * 0.65})`);
+      ctx.strokeStyle = incoming;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(beam.sourceX, beam.sourceY);
+      ctx.lineTo(beam.mirrorX, beam.mirrorY);
+      ctx.stroke();
+
+      const reflected = ctx.createLinearGradient(beam.mirrorX, beam.mirrorY, beam.endX, beam.endY);
+      reflected.addColorStop(0, `rgba(255, 235, 163, ${alpha})`);
+      reflected.addColorStop(1, "rgba(255, 235, 163, 0)");
+      ctx.strokeStyle = reflected;
+      ctx.lineWidth = beam.illuminated ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(beam.mirrorX, beam.mirrorY);
+      ctx.lineTo(beam.endX, beam.endY);
+      ctx.stroke();
+
+      if (beam.illuminated) {
+        const glow = ctx.createRadialGradient(
+          beam.collectorX, beam.collectorY, 2,
+          beam.collectorX, beam.collectorY, 24,
+        );
+        glow.addColorStop(0, `rgba(255, 247, 203, ${alpha * 0.8})`);
+        glow.addColorStop(1, "rgba(255, 235, 163, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(beam.collectorX, beam.collectorY, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
   }
 
   function drawSculpture(item, index) {
@@ -598,17 +806,17 @@
   function drawCollectors() {
     sprites.collectors.forEach((collector, index) => {
       if (!collector.visible) return;
-      const drift = elapsed * 0.0014 + index * 2;
-      const x = width * collector.x + Math.sin(drift) * 5;
-      const y = height * collector.y + Math.cos(drift) * 3;
+      const position = getCollectorPosition(collector, index);
+      const x = position.x;
+      const y = position.y;
       const pulse = 1 + collector.frame * 0.035;
       ctx.save();
-      ctx.strokeStyle = "rgba(238, 224, 172, .74)";
+      ctx.strokeStyle = collector.illuminated ? "#fff0a8" : "rgba(238, 224, 172, .74)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(x, y, 7 * pulse, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = "rgba(247, 232, 182, .72)";
+      ctx.fillStyle = collector.illuminated ? "#fff4c4" : "rgba(247, 232, 182, .72)";
       ctx.beginPath();
       ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
@@ -668,19 +876,19 @@
     }
   }
 
-  function getCollisionShape(sprite, x = sprite.x, y = sprite.y) {
+  function getCollisionShape(sprite, x = sprite.x, y = sprite.y, angle = sprite.angle) {
     const centerX = x * width;
     const centerY = y * height;
     if (sprite.collisionRect) {
       const { width: boxWidth, height: boxHeight, offsetX = 0, offsetY = 0 } = sprite.collisionRect;
-      const rectCenterX = centerX + offsetX;
-      const rectCenterY = centerY + offsetY;
+      const rotation = Number.isFinite(angle) ? angle * Math.PI / 180 : 0;
       return {
         type: "rectangle",
-        left: rectCenterX - boxWidth / 2,
-        right: rectCenterX + boxWidth / 2,
-        top: rectCenterY - boxHeight / 2,
-        bottom: rectCenterY + boxHeight / 2,
+        x: centerX + offsetX,
+        y: centerY + offsetY,
+        halfWidth: boxWidth / 2,
+        halfHeight: boxHeight / 2,
+        angle: rotation,
       };
     }
     if (Number.isFinite(sprite.collisionRadius)) {
@@ -696,7 +904,18 @@
 
   function getShapeBounds(shape, x, y) {
     if (!shape) return { left: x * width, right: x * width, top: y * height, bottom: y * height };
-    if (shape.type === "rectangle") return shape;
+    if (shape.type === "rectangle") {
+      const halfBoundsWidth = shape.halfWidth * Math.abs(Math.cos(shape.angle))
+        + shape.halfHeight * Math.abs(Math.sin(shape.angle));
+      const halfBoundsHeight = shape.halfWidth * Math.abs(Math.sin(shape.angle))
+        + shape.halfHeight * Math.abs(Math.cos(shape.angle));
+      return {
+        left: shape.x - halfBoundsWidth,
+        right: shape.x + halfBoundsWidth,
+        top: shape.y - halfBoundsHeight,
+        bottom: shape.y + halfBoundsHeight,
+      };
+    }
     return {
       left: shape.x - shape.radius,
       right: shape.x + shape.radius,
@@ -706,18 +925,37 @@
   }
 
   function rectanglesOverlap(first, second) {
-    return first.left < second.right
-      && first.right > second.left
-      && first.top < second.bottom
-      && first.bottom > second.top;
+    const firstAxes = [
+      { x: Math.cos(first.angle), y: Math.sin(first.angle) },
+      { x: -Math.sin(first.angle), y: Math.cos(first.angle) },
+    ];
+    const secondAxes = [
+      { x: Math.cos(second.angle), y: Math.sin(second.angle) },
+      { x: -Math.sin(second.angle), y: Math.cos(second.angle) },
+    ];
+    const axes = [...firstAxes, ...secondAxes];
+    return axes.every((axis) => {
+      const centerDistance = Math.abs(
+        (second.x - first.x) * axis.x + (second.y - first.y) * axis.y,
+      );
+      const firstRadius = first.halfWidth * Math.abs(firstAxes[0].x * axis.x + firstAxes[0].y * axis.y)
+        + first.halfHeight * Math.abs(firstAxes[1].x * axis.x + firstAxes[1].y * axis.y);
+      const secondRadius = second.halfWidth * Math.abs(secondAxes[0].x * axis.x + secondAxes[0].y * axis.y)
+        + second.halfHeight * Math.abs(secondAxes[1].x * axis.x + secondAxes[1].y * axis.y);
+      return centerDistance < firstRadius + secondRadius;
+    });
   }
 
   function circleRectangleOverlap(circle, rectangle) {
-    const nearestX = Math.max(rectangle.left, Math.min(circle.x, rectangle.right));
-    const nearestY = Math.max(rectangle.top, Math.min(circle.y, rectangle.bottom));
-    const dx = circle.x - nearestX;
-    const dy = circle.y - nearestY;
-    return dx * dx + dy * dy < circle.radius * circle.radius;
+    const dx = circle.x - rectangle.x;
+    const dy = circle.y - rectangle.y;
+    const localX = dx * Math.cos(rectangle.angle) + dy * Math.sin(rectangle.angle);
+    const localY = -dx * Math.sin(rectangle.angle) + dy * Math.cos(rectangle.angle);
+    const nearestX = Math.max(-rectangle.halfWidth, Math.min(localX, rectangle.halfWidth));
+    const nearestY = Math.max(-rectangle.halfHeight, Math.min(localY, rectangle.halfHeight));
+    const localDeltaX = localX - nearestX;
+    const localDeltaY = localY - nearestY;
+    return localDeltaX * localDeltaX + localDeltaY * localDeltaY < circle.radius * circle.radius;
   }
 
   function collisionShapesOverlap(first, second) {
@@ -747,8 +985,8 @@
     ];
   }
 
-  function canPlaceSpriteAt(sprite, x, y) {
-    const shape = getCollisionShape(sprite, x, y);
+  function canPlaceSpriteAt(sprite, x, y, angle) {
+    const shape = getCollisionShape(sprite, x, y, angle);
     const bounds = getShapeBounds(shape, x, y);
     if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) return false;
     return !getCollisionSprites().some((other) => {
@@ -826,11 +1064,12 @@
     const selected = gameState.selectedTarget;
     if (selected && selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
-      operatorStatus.textContent = `Mirror ${selected.index + 1} selected · ${Math.round(mirror.angle)}° · Score ${gameState.score}`;
+      const collectorState = gameState.illuminatedCollectors.includes(selected.index) ? "collector lit" : "collector unlit";
+      operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · ${collectorState} · Score ${gameState.score}`;
     } else if (selected) {
       operatorStatus.textContent = `Sculpture ${selected.index + 1} selected · ${gameState.mechanismActive[selected.index] ? "running" : "idle"} · Score ${gameState.score}`;
     } else {
-      operatorStatus.textContent = `Ready · Score ${gameState.score}`;
+      operatorStatus.textContent = `${gameState.dayPhase} · ${Math.round(gameState.daylight * 100)}% daylight · Score ${gameState.score}`;
     }
   }
 
@@ -851,7 +1090,9 @@
     }
     if (selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
-      mirror.angle += 15;
+      mirror.tracking = false;
+      const nextAngle = normalizeMirrorAngle(mirror.angle + 15);
+      if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
       gameState.mirrorAngle = mirror.angle;
       window.gameControls.performAction("adjust-mirror");
       gameState.currentPhase = "aligning-mirrors";
@@ -862,6 +1103,7 @@
       gameState.currentPhase = "operating-sculptures";
       gameState.score += 5;
     }
+    updateSunlight(0);
     updateOperatorStatus();
   }
 
@@ -885,6 +1127,7 @@
     if (!width || !height) return;
     drawSky();
     if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
+    drawLightBeams();
     drawWind();
     sprites.turbines.forEach(drawWindTurbine);
     sprites.mechanisms.forEach((mechanism, index) => {
@@ -930,13 +1173,17 @@
       elapsed += delta;
       advanceSpriteFrames(delta);
     }
+    updateSunlight(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
       if (direction && gameState.selectedTarget && gameState.selectedTarget.type === "mirror" && !gameState.isPaused) {
         const mirror = gameState.mirrors[gameState.selectedTarget.index];
-        mirror.angle += direction * delta * 0.07;
+        mirror.tracking = false;
+        const nextAngle = normalizeMirrorAngle(mirror.angle + direction * delta * 0.07);
+        if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
         gameState.mirrorAngle = mirror.angle;
+        updateSunlight(0);
         updateOperatorStatus();
       }
     }
@@ -983,6 +1230,13 @@
     }
     if (event.code === "Space" && !event.repeat) {
       interactWithSelection();
+      return;
+    }
+    if (event.code === "KeyT" && !event.repeat && gameState.selectedTarget
+      && gameState.selectedTarget.type === "mirror" && !gameState.isPaused && !gameState.gameOver) {
+      const index = gameState.selectedTarget.index;
+      window.gameControls.setMirrorTracking(index, !gameState.mirrors[index].tracking);
+      window.gameControls.performAction("toggle-mirror-tracking");
       return;
     }
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD"].includes(event.code)) {
