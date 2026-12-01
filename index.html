@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#e9f4f4">
     <meta name="description" content="A quiet, interactive wind garden filled with kinetic sculptures.">
-    <title>Stillwind — A Kinetic Garden</title>
+    <title>Stillwind — Level 3 Kinetic Garden</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -14,9 +14,7 @@
   </head>
   <body>
     <main class="game" aria-label="Stillwind kinetic sculpture garden">
-      <canvas id="garden" tabindex="0" aria-label="Garden game. Follow the four sequential puzzle steps in the operator panel. Use arrow keys to move the operator, click a mirror or sculpture to select it, click switches, platforms, gears, or the crank to operate them, drag a mirror to rotate it, press Space to interact, use A or D to aim, and press T to toggle mirror tracking."></canvas>
-
-      <header class="topbar">
+      <header class="topbar" aria-label="Game status and controls">
         <a class="brand" href="#" aria-label="Stillwind home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 36 36" fill="none">
@@ -25,120 +23,111 @@
               <path d="M8 23.5h11.3c3.1 0 4.7 1.6 4.7 3.7 0 1.8-1.3 3.2-3.2 3.2-1.4 0-2.5-.8-3-2" />
             </svg>
           </span>
-          <span class="brand-name">stillwind<span class="brand-period">.</span></span>
+          <span class="brand-name">stillwind<span class="brand-period">.</span><small>LEVEL 3 · ADVANCED</small></span>
         </a>
-        <div class="topbar-note"><span class="live-dot"></span> A LITTLE PLACE TO PAUSE</div>
-        <button class="sound-button" id="motion-toggle" type="button" aria-pressed="false">
-          <span class="motion-icon" aria-hidden="true">Ⅱ</span>
-          <span id="motion-label">Pause garden</span>
-        </button>
+        <div class="phase-display" aria-live="polite">
+          <span>CURRENT PHASE</span>
+          <strong id="current-phase">Garden exploration</strong>
+        </div>
+        <div class="topbar-stats" aria-label="Live game information">
+          <div class="topbar-stat score-stat"><span>SCORE</span><strong id="score-total" aria-live="polite">0</strong></div>
+          <div class="topbar-stat timer-stat"><span>DAY ENDS IN</span><strong id="countdown-timer" role="timer" aria-live="off">01:02</strong></div>
+          <span id="gravity-indicator" class="gravity-indicator topbar-gravity" role="status" aria-live="polite">
+            <span id="gravity-arrow" aria-hidden="true">↓</span>
+            <span id="gravity-label">Gravity: Down</span>
+          </span>
+        </div>
+        <div class="topbar-actions">
+          <button class="sound-button" id="motion-toggle" type="button" aria-pressed="false">
+            <span class="motion-icon" aria-hidden="true">Ⅱ</span>
+            <span id="motion-label">Pause</span>
+          </button>
+          <button class="restart-button" id="restart-button" type="button" aria-label="Restart game">↻<span>Restart</span></button>
+        </div>
       </header>
 
-      <section class="intro" aria-label="Garden introduction">
-        <p class="eyebrow"><span class="eyebrow-line"></span> THE OPEN-AIR GALLERY</p>
-        <h1>Where the wind<br>finds its <em>way.</em></h1>
-        <p class="intro-copy">A living collection of things that turn,<br class="desktop-break"> drift, and dance with the breeze.</p>
-        <div class="collection-note"><span class="collection-number">01</span><span class="collection-rule"></span><span>THE MEADOW COLLECTION</span></div>
+      <canvas id="garden" tabindex="0" aria-label="Garden play area. Use arrow keys to move, click a mirror or mechanism to select, drag mirrors to rotate, press Space to interact, A or D to aim, and T to toggle mirror tracking."></canvas>
+
+      <section class="game-dock" aria-label="Gameplay controls and status">
+        <section class="wind-panel" aria-label="Wind controls">
+          <div class="wind-panel-top">
+            <div class="wind-title"><span class="wind-glyph" aria-hidden="true">〰</span><span>WIND POWER</span></div>
+            <span class="wind-status"><span class="status-dot" aria-hidden="true"></span> <span id="wind-state" role="status" aria-live="polite" aria-atomic="true">GENTLE</span></span>
+          </div>
+          <div class="wind-reading"><span id="wind-value">12</span><span class="wind-unit">km/h</span><button id="wind-direction" class="wind-direction" type="button" aria-label="Wind direction southwest; activate to change"><span id="wind-direction-arrow" aria-hidden="true">↑</span><span id="wind-direction-label">SW</span></button></div>
+          <label class="sr-only" for="wind-speed">Wind strength</label>
+          <input id="wind-speed" class="wind-slider" type="range" min="0" max="30" value="12" aria-valuetext="12 kilometers per hour">
+          <div class="slider-labels"><span>STILL</span><span>MODERATE</span><span>GUSTY</span></div>
+          <div class="crank-control">
+            <div class="crank-meter-heading"><span>CRANK MOMENTUM</span><strong id="crank-momentum-label">0%</strong></div>
+            <div id="crank-meter" class="crank-meter" role="meter" aria-label="Crank momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span id="crank-meter-fill"></span>
+            </div>
+            <button id="crank-button" class="crank-button" type="button" aria-label="Turn the mechanical crank">Turn crank</button>
+          </div>
+        </section>
+
+        <aside class="operator-controls" aria-label="Puzzle and operator status">
+          <div class="operator-heading"><strong>PUZZLE PROGRESS</strong><span id="puzzle-step">STEP 1 / 4</span></div>
+          <div class="puzzle-widget" aria-label="Sequential garden puzzle">
+            <strong id="puzzle-title">Harness the east wind</strong>
+            <progress id="puzzle-progress" value="0" max="4" aria-label="Puzzle progress"></progress>
+            <small id="puzzle-instruction" aria-live="polite" aria-atomic="true">Set wind to 20+ km/h, point it East, then turn the crank.</small>
+          </div>
+          <small id="operator-status" aria-live="polite">Ready · Score 0</small>
+          <details class="operator-help">
+            <summary>Controls</summary>
+            <small>Arrow keys move · click to select · drag or A/D to aim · T tracks · Space interacts · C cranks. Gravity shifts every 4 successful actions.</small>
+          </details>
+        </aside>
+
+        <section class="energy-panel" aria-label="Energy and collector status">
+          <div id="energy-monitor" class="energy-monitor" aria-label="Energy and mechanical status">
+            <div class="energy-total">
+              <span>STORED ENERGY</span>
+              <strong id="energy-value">60%</strong>
+            </div>
+            <progress id="energy-meter" value="60" max="100" aria-label="Stored mechanical energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"></progress>
+            <div class="collector-charge">
+              <label for="collector-energy-0">COLLECTOR 1 <span id="collector-energy-value-0">0%</span></label>
+              <label for="collector-energy-1">COLLECTOR 2 <span id="collector-energy-value-1">0%</span></label>
+              <progress id="collector-energy-0" value="0" max="100" aria-label="Collector 1 charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress>
+              <progress id="collector-energy-1" value="0" max="100" aria-label="Collector 2 charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress>
+            </div>
+            <div class="energy-draw-row"><span>POWER DRAW</span><strong id="energy-draw">0.0 units/s</strong></div>
+            <small id="energy-status" role="status" aria-live="polite">SYSTEMS RUNNING · Collector charge falls without light.</small>
+          </div>
+        </section>
+
+        <details class="score-panel">
+          <summary>
+            <span class="score-summary-label">SCORE BREAKDOWN</span>
+            <span class="score-achievement-count">ACHIEVEMENTS <b id="achievement-count">0/6</b></span>
+          </summary>
+          <div class="score-details">
+            <div class="score-breakdown" aria-label="Score breakdown">
+              <div><span>ILLUMINATION</span><strong id="score-illumination">0</strong></div>
+              <div><span>DUAL TARGET</span><strong id="score-dual-target">0</strong></div>
+              <div><span>PUZZLE</span><strong id="score-puzzle">0</strong></div>
+              <div><span>MECHANICAL ACTIONS</span><strong id="score-mechanical">0</strong></div>
+              <div><span>TIME BONUS</span><strong id="score-time-bonus">0</strong></div>
+              <div><span>EFFICIENT ACTIONS</span><strong id="score-efficiency-bonus">0</strong></div>
+              <div><span>ACHIEVEMENTS</span><strong id="score-achievement-bonus">0</strong></div>
+            </div>
+            <p class="score-rules">3 pts/collector-sec · 25 dual · 8/second left · 10/action under 40</p>
+            <strong class="achievement-heading">ACHIEVEMENTS</strong>
+            <ul id="achievement-list" aria-live="polite" aria-relevant="text">
+              <li data-achievement-id="first-light"><span>First Light</span><span class="achievement-state">LOCKED</span></li>
+              <li data-achievement-id="sustained-light"><span>Sun Keeper</span><span class="achievement-state">LOCKED</span></li>
+              <li data-achievement-id="dual-target"><span>Twin Focus</span><span class="achievement-state">LOCKED</span></li>
+              <li data-achievement-id="efficient-operator"><span>Efficient Operator</span><span class="achievement-state">LOCKED</span></li>
+              <li data-achievement-id="no-stalls"><span>Steady Engineer</span><span class="achievement-state">LOCKED</span></li>
+              <li data-achievement-id="puzzle-master"><span>Puzzle Master</span><span class="achievement-state">LOCKED</span></li>
+            </ul>
+            <p id="score-final-label" class="score-final" hidden></p>
+          </div>
+        </details>
       </section>
-
-      <div class="weather-pill" aria-live="polite">
-        <span class="weather-icon" aria-hidden="true">☼</span>
-        <span><strong>Clear skies</strong><small>Perfect for a wander</small></span>
-      </div>
-
-      <aside class="operator-controls" aria-label="Mechanical operator controls">
-        <strong>MECHANICAL OPERATOR</strong>
-        <span>Arrow keys move · Click to select</span>
-        <span>Drag rotates · Space interacts · A / D aim · T track</span>
-        <span>Click switches to engage tracks · Click the platform to rotate it</span>
-        <span>Click a gear or crank to power the mechanism</span>
-        <span>Press C or click Turn crank to power the collectors</span>
-        <span>Collectors follow tracks · Reflected sunlight charges them</span>
-        <span>Align all three mirrors to illuminate both collectors</span>
-        <span>Gravity turns clockwise every 4 successful actions</span>
-        <span id="gravity-indicator" class="gravity-indicator" role="status" aria-live="polite">
-          <span id="gravity-arrow" aria-hidden="true">↓</span>
-          <span id="gravity-label">Gravity: Down</span>
-        </span>
-        <small id="operator-status" aria-live="polite">Ready · Score 0</small>
-        <div class="puzzle-widget" aria-label="Sequential garden puzzle">
-          <div class="puzzle-heading"><span>LEVEL 3 · ADVANCED</span><span id="puzzle-step">STEP 1 / 4</span></div>
-          <strong id="puzzle-title">Harness the east wind</strong>
-          <progress id="puzzle-progress" value="0" max="4" aria-label="Puzzle progress"></progress>
-          <small id="puzzle-instruction" aria-live="polite" aria-atomic="true">Set wind to 20+ km/h, point it East, then turn the crank.</small>
-        </div>
-      </aside>
-
-      <section class="wind-panel" aria-label="Wind controls">
-        <div class="wind-panel-top">
-          <div class="wind-title"><span class="wind-glyph" aria-hidden="true">〰</span><span>THE BREEZE</span></div>
-          <span class="wind-status"><span class="status-dot" aria-hidden="true"></span> <span id="wind-state" role="status" aria-live="polite" aria-atomic="true">GENTLE</span></span>
-        </div>
-        <div class="wind-reading"><span id="wind-value">12</span><span class="wind-unit">km/h</span><button id="wind-direction" class="wind-direction" type="button" aria-label="Wind direction southwest; activate to change"><span id="wind-direction-arrow" aria-hidden="true">↑</span><span id="wind-direction-label">SW</span></button></div>
-        <label class="sr-only" for="wind-speed">Wind speed</label>
-        <input id="wind-speed" class="wind-slider" type="range" min="0" max="30" value="12" aria-valuetext="12 kilometers per hour">
-        <div class="slider-labels"><span>STILL</span><span>A LITTLE MORE</span><span>GUSTY</span></div>
-        <div class="crank-control">
-          <div class="crank-meter-heading"><span>CRANK MOMENTUM</span><strong id="crank-momentum-label">0%</strong></div>
-          <div id="crank-meter" class="crank-meter" role="meter" aria-label="Crank momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <span id="crank-meter-fill"></span>
-          </div>
-          <button id="crank-button" class="crank-button" type="button" aria-label="Turn the mechanical crank">Turn crank</button>
-        </div>
-        <div id="energy-monitor" class="energy-monitor" aria-label="Energy and mechanical status">
-          <div class="energy-total">
-            <span>STORED ENERGY</span>
-            <strong id="energy-value">60%</strong>
-          </div>
-          <progress id="energy-meter" value="60" max="100" aria-label="Stored mechanical energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"></progress>
-          <div class="collector-charge">
-            <label for="collector-energy-0">COLLECTOR 1 <span id="collector-energy-value-0">0%</span></label>
-            <label for="collector-energy-1">COLLECTOR 2 <span id="collector-energy-value-1">0%</span></label>
-            <progress id="collector-energy-0" value="0" max="100" aria-label="Collector 1 charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress>
-            <progress id="collector-energy-1" value="0" max="100" aria-label="Collector 2 charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress>
-          </div>
-          <div class="energy-draw-row"><span>POWER DRAW</span><strong id="energy-draw">0.0 units/s</strong></div>
-          <small id="energy-status" role="status" aria-live="polite">SYSTEMS RUNNING · Collector charge falls without light.</small>
-        </div>
-      </section>
-
-      <details class="score-panel">
-        <summary>
-          <span class="score-summary-label">GARDEN SCORE</span>
-          <strong id="score-total" aria-live="polite">0</strong>
-          <span class="score-achievement-count">ACHIEVEMENTS <b id="achievement-count">0/6</b></span>
-        </summary>
-        <div class="score-details">
-          <div class="score-breakdown" aria-label="Score breakdown">
-            <div><span>ILLUMINATION</span><strong id="score-illumination">0</strong></div>
-            <div><span>DUAL TARGET</span><strong id="score-dual-target">0</strong></div>
-            <div><span>PUZZLE</span><strong id="score-puzzle">0</strong></div>
-            <div><span>MECHANICAL ACTIONS</span><strong id="score-mechanical">0</strong></div>
-            <div><span>TIME BONUS</span><strong id="score-time-bonus">0</strong></div>
-            <div><span>EFFICIENT ACTIONS</span><strong id="score-efficiency-bonus">0</strong></div>
-            <div><span>ACHIEVEMENTS</span><strong id="score-achievement-bonus">0</strong></div>
-          </div>
-          <p class="score-rules">3 pts/collector-sec · 25 dual · 8/second left · 10/action under 40</p>
-          <strong class="achievement-heading">ACHIEVEMENTS</strong>
-          <ul id="achievement-list" aria-live="polite" aria-relevant="text">
-            <li data-achievement-id="first-light"><span>First Light</span><span class="achievement-state">LOCKED</span></li>
-            <li data-achievement-id="sustained-light"><span>Sun Keeper</span><span class="achievement-state">LOCKED</span></li>
-            <li data-achievement-id="dual-target"><span>Twin Focus</span><span class="achievement-state">LOCKED</span></li>
-            <li data-achievement-id="efficient-operator"><span>Efficient Operator</span><span class="achievement-state">LOCKED</span></li>
-            <li data-achievement-id="no-stalls"><span>Steady Engineer</span><span class="achievement-state">LOCKED</span></li>
-            <li data-achievement-id="puzzle-master"><span>Puzzle Master</span><span class="achievement-state">LOCKED</span></li>
-          </ul>
-          <p id="score-final-label" class="score-final" hidden></p>
-        </div>
-      </details>
-
-      <footer class="footer-note">
-        <span class="footer-sparkle" aria-hidden="true">✳</span>
-        <span>TAKE A DEEP BREATH</span>
-        <span class="footer-divider"></span>
-        <span>STAY A LITTLE WHILE</span>
-      </footer>
-      <div class="sound-waves" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
     </main>
   </body>
 </html>

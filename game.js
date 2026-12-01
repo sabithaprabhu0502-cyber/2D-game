@@ -43,10 +43,13 @@
   };
   const achievementCountLabel = document.getElementById("achievement-count");
   const achievementList = document.getElementById("achievement-list");
+  const currentPhaseLabel = document.getElementById("current-phase");
+  const countdownTimer = document.getElementById("countdown-timer");
   const windPanel = document.querySelector(".wind-panel");
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
   const motionIcon = motionToggle.querySelector(".motion-icon");
+  const restartButton = document.getElementById("restart-button");
   const operatorStatus = document.getElementById("operator-status");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -2332,8 +2335,38 @@
         updateOperatorStatus();
       }
     }
+    updateGameHud();
     draw();
     window.requestAnimationFrame(animate);
+  }
+
+  function updateGameHud() {
+    const phaseLabels = {
+      garden: "Garden exploration",
+      "puzzle-gravity": "Gravity alignment",
+      "puzzle-collector-movement": "Collector movement",
+      "puzzle-light-alignment": "Mirror synchronization",
+      "puzzle-complete": "Puzzle complete",
+      "aligning-mirrors": "Mirror alignment",
+      "operating-sculptures": "Sculpture operation",
+      "operating-switches": "Switch operation",
+      "rotating-platforms": "Platform rotation",
+      "operating-gears": "Gear operation",
+      "operating-crank": "Crank operation",
+    };
+    const phase = phaseLabels[gameState.currentPhase] || "Garden operation";
+    if (currentPhaseLabel && currentPhaseLabel.textContent !== phase) {
+      currentPhaseLabel.textContent = phase;
+    }
+
+    if (countdownTimer) {
+      const remainingSeconds = Math.ceil(Math.max(0, dayDuration * (1 - gameState.dayProgress)) / 1000);
+      const minutes = Math.floor(remainingSeconds / 60);
+      const seconds = remainingSeconds % 60;
+      const time = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+      if (countdownTimer.textContent !== time) countdownTimer.textContent = time;
+      countdownTimer.setAttribute("aria-label", `Day ends in ${minutes} minutes and ${seconds} seconds`);
+    }
   }
 
   function updateWind() {
@@ -2480,7 +2513,7 @@
 
   function updateMotionButton() {
     motionToggle.setAttribute("aria-pressed", String(gameState.isPaused));
-    motionLabel.textContent = gameState.isPaused ? "Resume garden" : "Pause garden";
+    motionLabel.textContent = gameState.isPaused ? "Resume" : "Pause";
     motionIcon.textContent = gameState.isPaused ? "▶" : "Ⅱ";
     crankButton.disabled = gameState.isPaused || gameState.gameOver;
   }
@@ -2620,6 +2653,7 @@
   motionToggle.addEventListener("click", () => {
     window.gameControls.setPaused(!gameState.isPaused);
   });
+  restartButton.addEventListener("click", () => window.location.reload());
   window.addEventListener("resize", resize);
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
 
@@ -2632,5 +2666,6 @@
   updatePuzzleDisplay();
   updateEnergyDisplay();
   updateScoreDisplay();
+  updateGameHud();
   window.requestAnimationFrame(animate);
 })();
