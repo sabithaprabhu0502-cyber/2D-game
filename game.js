@@ -13,6 +13,10 @@
   const gravityLabel = document.getElementById("gravity-label");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
+  const puzzleStepLabel = document.getElementById("puzzle-step");
+  const puzzleTitle = document.getElementById("puzzle-title");
+  const puzzleInstruction = document.getElementById("puzzle-instruction");
+  const puzzleProgressBar = document.getElementById("puzzle-progress");
   const windPanel = document.querySelector(".wind-panel");
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
@@ -30,6 +34,12 @@
   const frameInterval = 1000 / 60;
   const dayDuration = 90000;
   const initialDayProgress = 0.15;
+  const puzzleStages = [
+    { title: "Harness the east wind", hint: "Set wind to 18+ km/h, point it East, then turn the crank." },
+    { title: "Rotate gravity left", hint: "Gravity turns clockwise after every five successful actions." },
+    { title: "Drive both collectors right", hint: "Set gravity Right and move both collectors along their tracks." },
+    { title: "Reflect light to both targets", hint: "Align both mirrors and hold sunlight on the moving collectors." },
+  ];
   const gravityDirections = [
     { x: 0, y: 1, label: "Down", arrow: "↓" },
     { x: -1, y: 0, label: "Left", arrow: "←" },
@@ -74,6 +84,10 @@
     switchStates: [true, true],
     platformAngles: [0],
     componentStates: { gears: [false], crankActive: false },
+    puzzleStep: 0,
+    puzzleCollectorStart: null,
+    puzzleLightHold: 0,
+    puzzleCompleted: false,
     mirrors: [
       { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
       { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
@@ -1131,12 +1145,67 @@
     ctx.restore();
   }
 
+  function drawMechanicalPlatform(platform, index) {
+    if (!platform.visible) return;
+    const x = width * platform.x;
+    const y = height * platform.y;
+    const selected = gameState.selectedTarget
+      && gameState.selectedTarget.type === "platform"
+      && gameState.selectedTarget.index === index;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(platform.angle * Math.PI / 180);
+    ctx.fillStyle = selected ? "#e6ce91" : "#b9c9b0";
+    ctx.strokeStyle = selected ? "#986f42" : "#627b6b";
+    ctx.lineWidth = 2;
+    ctx.fillRect(-21, -6, 42, 12);
+    ctx.strokeRect(-21, -6, 42, 12);
+    ctx.fillStyle = "#748d7a";
+    ctx.fillRect(-4, -10, 8, 20);
+    ctx.beginPath();
+    ctx.arc(-16, 0, 2, 0, Math.PI * 2);
+    ctx.arc(16, 0, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMechanicalSwitch(control, index) {
+    if (!control.visible) return;
+    const x = width * control.x;
+    const y = height * control.y;
+    const selected = gameState.selectedTarget
+      && gameState.selectedTarget.type === "switch"
+      && gameState.selectedTarget.index === index;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = selected ? "#f0d99c" : "#d4d8c2";
+    ctx.strokeStyle = selected ? "#986f42" : "#657b6a";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-7, -9, 14, 18);
+    ctx.strokeRect(-7, -9, 14, 18);
+    ctx.fillStyle = control.active ? "#829c77" : "#a9826b";
+    ctx.beginPath();
+    ctx.arc(0, -5, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#53695c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 3);
+    ctx.lineTo(control.active ? 3 : -3, control.active ? -1 : 6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawGear(gear) {
     if (!gear.visible) return;
     ctx.save();
     ctx.translate(width * gear.x, height * gear.y);
     ctx.rotate(gear.rotation);
-    ctx.strokeStyle = "rgba(95, 119, 101, .62)";
+    ctx.strokeStyle = gameState.componentStates.gears[sprites.gears.indexOf(gear)]
+      ? "#d39a55"
+      : "rgba(95, 119, 101, .62)";
     ctx.lineWidth = 2;
     for (let tooth = 0; tooth < 12; tooth++) {
       ctx.save();
@@ -1192,7 +1261,7 @@
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, -23, 4, 0, Math.PI * 2);
-    ctx.fillStyle = gameState.crankMomentum > 0 ? "#f5d894" : "#b9d6d2";
+    ctx.fillStyle = gameState.componentStates.crankActive ? "#f5d894" : "#b9d6d2";
     ctx.fill();
     ctx.beginPath();
     ctx.arc(0, 0, 4, 0, Math.PI * 2);
@@ -1296,11 +1365,11 @@
     ctx.restore();
 
     if (selected) {
-      const target = selected.type === "mirror"
-        ? gameState.mirrors[selected.index]
-        : sculptures[selected.index];
+      const target = getTargetSprite(selected.type, selected.index);
+      if (!target) return;
       const targetX = width * target.x;
-      const targetY = height * (selected.type === "mirror" ? target.y - 0.055 : target.y - 0.2);
+      const targetOffset = selected.type === "mirror" ? 0.055 : selected.type === "sculpture" ? 0.2 : 0;
+      const targetY = height * (target.y - targetOffset);
       ctx.save();
       ctx.strokeStyle = "rgba(82, 117, 101, .75)";
       ctx.setLineDash([4, 4]);
@@ -1563,15 +1632,27 @@
 
   function selectTarget(type, index) {
     gameState.selectedTarget = { type, index };
-    const target = type === "mirror" ? gameState.mirrors[index] : sculptures[index];
-    const targetY = target.y;
+    const target = getTargetSprite(type, index);
+    if (!target) return;
     const offset = gameState.operator.x < target.x ? -0.07 : 0.07;
     gameState.operator.target = {
       x: Math.max(0.04, Math.min(0.96, target.x + offset)),
-      y: Math.max(0.08, Math.min(0.96, targetY + 0.09)),
+      y: Math.max(0.08, Math.min(0.96, target.y + 0.09)),
     };
     if (type === "mirror") gameState.mirrorAngle = target.angle;
     updateOperatorStatus();
+  }
+
+  function getTargetSprite(type, index) {
+    const groups = {
+      mirror: sprites.mirrors,
+      sculpture: sprites.mechanisms,
+      switch: sprites.switches,
+      platform: sprites.platforms,
+      gear: sprites.gears,
+      crank: [sprites.crank],
+    };
+    return groups[type] && groups[type][index];
   }
 
   function updateOperatorStatus() {
@@ -1584,6 +1665,14 @@
       const mirror = gameState.mirrors[selected.index];
       const collectorState = gameState.illuminatedCollectors.includes(selected.index) ? "collector lit" : "collector unlit";
       operatorStatus.textContent = `Mirror ${selected.index + 1} ${mirror.tracking ? "tracking" : "manual"} · ${collectorState} · ${targetStatus} · Score ${gameState.score}`;
+    } else if (selected && selected.type === "switch") {
+      operatorStatus.textContent = `Switch ${selected.index + 1} ${gameState.switchStates[selected.index] ? "engaged" : "disengaged"} · Score ${gameState.score}`;
+    } else if (selected && selected.type === "platform") {
+      operatorStatus.textContent = `Platform ${Math.round(gameState.platformAngles[selected.index])}° · Score ${gameState.score}`;
+    } else if (selected && selected.type === "gear") {
+      operatorStatus.textContent = `Gear ${selected.index + 1} ${gameState.componentStates.gears[selected.index] ? "powered" : "idle"} · Score ${gameState.score}`;
+    } else if (selected && selected.type === "crank") {
+      operatorStatus.textContent = `Crank ${gameState.componentStates.crankActive ? "powered" : "idle"} · Momentum ${Math.round(gameState.crankMomentum)}% · Score ${gameState.score}`;
     } else if (selected) {
       operatorStatus.textContent = `Sculpture ${selected.index + 1} selected · ${gameState.mechanismActive[selected.index] ? "running" : "idle"} · Score ${gameState.score}`;
     } else {
@@ -1591,20 +1680,117 @@
     }
   }
 
-  function interactWithSelection() {
+  function getPuzzleInstruction() {
+    if (gameState.puzzleCompleted) {
+      return "All four systems are synchronized. The garden puzzle is complete.";
+    }
+
+    if (gameState.puzzleStep === 0) {
+      if (gameState.windBaseStrength < 18) return `Raise wind to 18 km/h · current ${Math.round(gameState.windBaseStrength)}.`;
+      if (gameState.windDirection.label !== "E") return "Turn the wind-direction control until it points East.";
+      if (gameState.windStrength < 12) return "Wait for the wind lull to pass so the mechanism has enough power.";
+      if (gameState.crankMomentum < 20) return "Turn the crank once to store mechanical power.";
+    } else if (gameState.puzzleStep === 1) {
+      const actionsToShift = 5 - gameState.actionCount % 5;
+      return `Current gravity: ${gameState.gravityDirection.label} · ${actionsToShift} action${actionsToShift === 1 ? "" : "s"} until the next clockwise shift.`;
+    } else if (gameState.puzzleStep === 2) {
+      if (gameState.gravityDirectionIndex !== 3) return `Set gravity to Right · current: ${gameState.gravityDirection.label}.`;
+      return "Use rightward gravity to move both collectors at least a quarter-track to the right.";
+    } else if (gameState.puzzleStep === 3) {
+      if (gameState.windBaseStrength < 18) return "Keep wind at 18 km/h or higher.";
+      if (gameState.windDirection.label !== "E") return "Point the wind East to keep the mechanism powered.";
+      if (gameState.windStrength < 12) return "Wait for the wind to recover before holding both beams.";
+      if (!gameState.dualTargetsLit) return "Align both mirrors, track collectors with T, and use switches to clear blocked beams.";
+      return `Both targets are lit · hold for ${Math.ceil(Math.max(0, 1.5 - gameState.puzzleLightHold))} more second(s).`;
+    }
+
+    return puzzleStages[gameState.puzzleStep].hint;
+  }
+
+  function updatePuzzleDisplay() {
+    if (!puzzleTitle || !puzzleInstruction || !puzzleProgressBar || !puzzleStepLabel) return;
+    const complete = gameState.puzzleCompleted;
+    const stage = puzzleStages[gameState.puzzleStep];
+    const title = complete ? "Puzzle complete" : stage.title;
+    const instruction = getPuzzleInstruction();
+    const stepLabel = complete
+      ? "SEQUENCE COMPLETE"
+      : `STEP ${gameState.puzzleStep + 1} / ${puzzleStages.length}`;
+    if (puzzleTitle.textContent !== title) puzzleTitle.textContent = title;
+    if (puzzleInstruction.textContent !== instruction) puzzleInstruction.textContent = instruction;
+    if (puzzleStepLabel.textContent !== stepLabel) puzzleStepLabel.textContent = stepLabel;
+    if (puzzleProgressBar.max !== puzzleStages.length) puzzleProgressBar.max = puzzleStages.length;
+    const progress = complete ? puzzleStages.length : gameState.puzzleStep;
+    if (puzzleProgressBar.value !== progress) puzzleProgressBar.value = progress;
+  }
+
+  function advancePuzzle(delta) {
+    updatePuzzleDisplay();
+    if (gameState.puzzleCompleted || gameState.isPaused || gameState.gameOver) return;
+    const previousStep = gameState.puzzleStep;
+    const wasCompleted = gameState.puzzleCompleted;
+
+    if (gameState.puzzleStep === 0) {
+      const windReady = gameState.windBaseStrength >= 18
+        && gameState.windDirection.label === "E"
+        && gameState.windStrength >= 12
+        && gameState.crankMomentum >= 20;
+      if (windReady) {
+        gameState.puzzleStep = 1;
+        gameState.currentPhase = "puzzle-gravity";
+        gameState.score += 5;
+      }
+    } else if (gameState.puzzleStep === 1 && gameState.gravityDirectionIndex === 1) {
+      gameState.puzzleCollectorStart = gameState.collectorPositions.map((collector) => collector.x);
+      gameState.puzzleStep = 2;
+      gameState.currentPhase = "puzzle-collector-movement";
+      gameState.score += 5;
+    } else if (gameState.puzzleStep === 2 && gameState.gravityDirectionIndex === 3) {
+      const collectorsMovedRight = gameState.collectorPositions.every((collector, index) => {
+        const start = gameState.puzzleCollectorStart && gameState.puzzleCollectorStart[index];
+        const requiredTravel = (collector.track.max - collector.track.min) * 0.25;
+        return Number.isFinite(start) && collector.x >= start + requiredTravel;
+      });
+      if (collectorsMovedRight) {
+        gameState.puzzleStep = 3;
+        gameState.currentPhase = "puzzle-light-alignment";
+        gameState.score += 5;
+      }
+    } else if (gameState.puzzleStep === 3) {
+      const alignmentReady = gameState.windBaseStrength >= 18
+        && gameState.windDirection.label === "E"
+        && gameState.windStrength >= 12
+        && gameState.dualTargetsLit;
+      gameState.puzzleLightHold = alignmentReady
+        ? gameState.puzzleLightHold + Math.max(0, delta) / 1000
+        : 0;
+      if (gameState.puzzleLightHold >= 1.5) {
+        gameState.puzzleCompleted = true;
+        gameState.currentPhase = "puzzle-complete";
+        gameState.score += 50;
+      }
+    }
+
+    updatePuzzleDisplay();
+    if (previousStep !== gameState.puzzleStep || wasCompleted !== gameState.puzzleCompleted) {
+      updateOperatorStatus();
+    }
+  }
+
+  function interactWithSelection(fromPointer) {
     const selected = gameState.selectedTarget;
     if (!selected || gameState.isPaused || gameState.gameOver) return;
-    const target = selected.type === "mirror"
-      ? gameState.mirrors[selected.index]
-      : sculptures[selected.index];
-    const targetY = target.y;
-    const distance = Math.hypot(
-      (gameState.operator.x - target.x) * width,
-      (gameState.operator.y - targetY) * height,
-    );
-    if (distance > 125) {
-      operatorStatus.textContent = "Move closer to operate this mechanism.";
-      return;
+    const target = getTargetSprite(selected.type, selected.index);
+    if (!target) return;
+    if (!fromPointer) {
+      const distance = Math.hypot(
+        (gameState.operator.x - target.x) * width,
+        (gameState.operator.y - target.y) * height,
+      );
+      if (distance > 125) {
+        operatorStatus.textContent = "Move closer to operate this mechanism.";
+        return;
+      }
     }
     if (selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
@@ -1615,11 +1801,56 @@
       window.gameControls.performAction("adjust-mirror");
       gameState.currentPhase = "aligning-mirrors";
       gameState.score += 1;
-    } else {
+    } else if (selected.type === "sculpture") {
       gameState.mechanismActive[selected.index] = !gameState.mechanismActive[selected.index];
       window.gameControls.performAction("operate-sculpture");
       gameState.currentPhase = "operating-sculptures";
       gameState.score += 5;
+    } else if (selected.type === "switch") {
+      const control = sprites.switches[selected.index];
+      const nextState = !control.active;
+      if (nextState && !canEnableObstacleGroup(control.group)) {
+        operatorStatus.textContent = "Clear the mechanism before re-engaging its switch.";
+        return;
+      }
+      control.active = nextState;
+      gameState.switchStates[selected.index] = nextState;
+      sprites.obstacles.forEach((obstacle) => {
+        if (obstacle.group === control.group) obstacle.visible = nextState;
+      });
+      window.gameControls.performAction("toggle-switch");
+      gameState.currentPhase = "operating-switches";
+      gameState.score += 2;
+    } else if (selected.type === "platform") {
+      const platform = sprites.platforms[selected.index];
+      const nextAngle = ((platform.targetAngle + 45) % 360 + 360) % 360;
+      if (!canPlaceSpriteAt(platform, platform.x, platform.y, nextAngle)) {
+        operatorStatus.textContent = "Platform rotation blocked by another object.";
+        return;
+      }
+      platform.targetAngle = nextAngle;
+      window.gameControls.performAction("rotate-platform");
+      gameState.currentPhase = "rotating-platforms";
+      gameState.score += 1;
+    } else if (selected.type === "gear") {
+      const gear = sprites.gears[selected.index];
+      const physics = gear.physics;
+      const impulse = 90;
+      physics.vx += gameState.windDirection.x * impulse;
+      physics.vy += gameState.windDirection.y * impulse;
+      const speed = Math.hypot(physics.vx, physics.vy);
+      if (speed > physics.maxVelocity) {
+        const scale = physics.maxVelocity / speed;
+        physics.vx *= scale;
+        physics.vy *= scale;
+      }
+      gameState.componentStates.gears[selected.index] = !gameState.componentStates.gears[selected.index];
+      window.gameControls.performAction("operate-gear");
+      gameState.currentPhase = "operating-gears";
+      gameState.score += 2;
+    } else if (selected.type === "crank") {
+      window.gameControls.turnCrank();
+      gameState.currentPhase = "operating-crank";
     }
     updateSunlight(0);
     updateOperatorStatus();
@@ -1630,6 +1861,21 @@
       const mirror = gameState.mirrors[index];
       if (mirror.visible && Math.hypot((x - mirror.x) * width, (y - (mirror.y - 0.055)) * height) < 34) {
         return { type: "mirror", index };
+      }
+    }
+    const clickPoint = { type: "circle", x: x * width, y: y * height, radius: 12 };
+    const interactiveGroups = [
+      ["switch", sprites.switches],
+      ["platform", sprites.platforms],
+      ["gear", sprites.gears],
+      ["crank", [sprites.crank]],
+    ];
+    for (const [type, group] of interactiveGroups) {
+      for (let index = 0; index < group.length; index++) {
+        const sprite = group[index];
+        if (sprite.visible && collisionShapesOverlap(clickPoint, getCollisionShape(sprite))) {
+          return { type, index };
+        }
       }
     }
     for (let index = 0; index < sculptures.length; index++) {
@@ -1659,6 +1905,8 @@
     drawCrank();
     drawCollectors();
     sprites.obstacles.forEach(drawMechanicalObstacle);
+    sprites.platforms.forEach(drawMechanicalPlatform);
+    sprites.switches.forEach(drawMechanicalSwitch);
     drawFlowers();
     drawOperator();
   }
@@ -1672,6 +1920,8 @@
       ...sprites.mechanisms,
       ...sprites.gears,
       ...sprites.obstacles,
+      ...sprites.switches,
+      ...sprites.platforms,
       ...sprites.collectors,
     ];
     animatedSprites.forEach((sprite) => {
@@ -1701,8 +1951,10 @@
     advanceWindMechanism(gameState.isPaused ? 0 : delta);
     updateDynamicPhysics(gameState.isPaused ? 0 : delta);
     updateMechanicalObstacles(gameState.isPaused ? 0 : delta);
+    updateInteractivePlatforms(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
+    advancePuzzle(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
@@ -1879,7 +2131,12 @@
     const target = findTargetAt(x, y);
     if (target) {
       selectTarget(target.type, target.index);
-      window.gameControls.performAction(`select-${target.type}`);
+      if (["switch", "platform", "gear", "crank"].includes(target.type)) {
+        gameState.operator.target = null;
+        interactWithSelection(true);
+      } else {
+        window.gameControls.performAction(`select-${target.type}`);
+      }
       if (target.type === "mirror") {
         const mirror = gameState.mirrors[target.index];
         const pivotX = bounds.left + width * mirror.x;
@@ -1911,7 +2168,7 @@
       const x = (event.clientX - bounds.left) / bounds.width;
       const y = (event.clientY - bounds.top) / bounds.height;
       const target = findTargetAt(x, y);
-      canvas.style.cursor = target && target.type === "mirror" ? "grab" : "crosshair";
+      canvas.style.cursor = target && target.type === "mirror" ? "grab" : target ? "pointer" : "crosshair";
       return;
     }
     if (mirrorDrag.pointerId !== event.pointerId) return;
@@ -2001,5 +2258,6 @@
   updateMotionButton();
   resize();
   updateOperatorStatus();
+  updatePuzzleDisplay();
   window.requestAnimationFrame(animate);
 })();

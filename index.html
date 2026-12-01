@@ -14,7 +14,7 @@
   </head>
   <body>
     <main class="game" aria-label="Stillwind kinetic sculpture garden">
-      <canvas id="garden" tabindex="0" aria-label="Garden game. Use arrow keys to move the operator, click a mirror or sculpture to select it, drag a mirror to rotate it, press Space to interact, use A or D to aim, and press T to toggle mirror tracking."></canvas>
+      <canvas id="garden" tabindex="0" aria-label="Garden game. Follow the four sequential puzzle steps in the operator panel. Use arrow keys to move the operator, click a mirror or sculpture to select it, click switches, platforms, gears, or the crank to operate them, drag a mirror to rotate it, press Space to interact, use A or D to aim, and press T to toggle mirror tracking."></canvas>
 
       <header class="topbar">
         <a class="brand" href="#" aria-label="Stillwind home">
@@ -50,6 +50,8 @@
         <strong>MECHANICAL OPERATOR</strong>
         <span>Arrow keys move · Click to select</span>
         <span>Drag rotates · Space interacts · A / D aim · T track</span>
+        <span>Click switches to engage tracks · Click the platform to rotate it</span>
+        <span>Click a gear or crank to power the mechanism</span>
         <span>Press C or click Turn crank to power the collectors</span>
         <span>Collectors follow tracks · Reflected sunlight charges them</span>
         <span>Align both mirrors for a +25 simultaneous-light bonus</span>
@@ -59,6 +61,12 @@
           <span id="gravity-label">Gravity: Down</span>
         </span>
         <small id="operator-status" aria-live="polite">Ready · Score 0</small>
+        <div class="puzzle-widget" aria-label="Sequential garden puzzle">
+          <div class="puzzle-heading"><span>GARDEN PUZZLE</span><span id="puzzle-step">STEP 1 / 4</span></div>
+          <strong id="puzzle-title">Harness the east wind</strong>
+          <progress id="puzzle-progress" value="0" max="4" aria-label="Puzzle progress"></progress>
+          <small id="puzzle-instruction" aria-live="polite" aria-atomic="true">Set wind to 18+ km/h, point it East, then turn the crank.</small>
+        </div>
       </aside>
 
       <section class="wind-panel" aria-label="Wind controls">
