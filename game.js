@@ -71,6 +71,9 @@
     illuminatedCollectors: [],
     dualTargetsLit: false,
     dualTargetCount: 0,
+    switchStates: [true, true],
+    platformAngles: [0],
+    componentStates: { gears: [false], crankActive: false },
     mirrors: [
       { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
       { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: false, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
@@ -114,6 +117,20 @@
     mechanisms: sculptures,
     gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17, rotation: 0, physics: { vx: 0, vy: 0, friction: 0.985, restitution: 0.28, maxVelocity: 240 } }],
     crank: { x: 0.47, y: 0.66, visible: true, collisionRadius: 12, rotation: 0, physics: { vx: 0, vy: 0, friction: 0.985, restitution: 0.28, maxVelocity: 240 } },
+    obstacles: [
+      { kind: "gear", group: "lightGears", x: 0.22, y: 0.60, homeX: 0.22, homeY: 0.60, amplitudeX: 0.02, amplitudeY: 0.025, phase: 0, motionSpeed: 1.05, direction: 1, rotation: 0, rotationSpeed: 1.4, visible: true, frame: 0, frameCount: 4, frameDuration: 130, collisionRadius: 8 },
+      { kind: "gear", group: "lightGears", x: 0.14, y: 0.515, homeX: 0.14, homeY: 0.515, amplitudeX: 0.015, amplitudeY: 0.018, phase: 2, motionSpeed: 1.25, direction: 1, rotation: 0, rotationSpeed: -1.1, visible: true, frame: 0, frameCount: 4, frameDuration: 150, collisionRadius: 7 },
+      { kind: "barrier", group: "trackBarriers", x: 0.48, y: 0.85, minX: 0.48, maxX: 0.58, speed: 0.045, direction: 1, visible: true, frame: 0, frameCount: 4, frameDuration: 180, collisionRect: { width: 18, height: 6 } },
+      { kind: "barrier", group: "trackBarriers", x: 0.20, y: 0.87, minX: 0.20, maxX: 0.40, speed: 0.075, direction: 1, visible: true, frame: 0, frameCount: 4, frameDuration: 160, collisionRect: { width: 20, height: 8 } },
+      { kind: "barrier", group: "trackBarriers", x: 0.49, y: 0.93, minX: 0.49, maxX: 0.70, speed: 0.06, direction: 1, visible: true, frame: 0, frameCount: 4, frameDuration: 160, collisionRect: { width: 24, height: 8 } },
+    ],
+    switches: [
+      { x: 0.18, y: 0.93, group: "lightGears", active: true, visible: true, frame: 0, frameCount: 2, frameDuration: 220, collisionRect: { width: 14, height: 18 } },
+      { x: 0.32, y: 0.94, group: "trackBarriers", active: true, visible: true, frame: 0, frameCount: 2, frameDuration: 220, collisionRect: { width: 14, height: 18 } },
+    ],
+    platforms: [
+      { x: 0.60, y: 0.66, angle: 0, targetAngle: 0, rotationSpeed: 150, visible: true, collisionRect: { width: 42, height: 12 } },
+    ],
     collectors: gameState.collectorPositions,
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
   };
@@ -180,6 +197,7 @@
       }
       window.gameControls.performAction("turn-crank");
       gameState.crankMomentum = Math.min(100, gameState.crankMomentum + 24);
+      gameState.componentStates.crankActive = true;
       updateCrankDisplay();
       draw();
     },
@@ -292,7 +310,11 @@
       sprite.visible = visible;
       if (!visible && gameState.selectedTarget
         && ((group === "mirrors" && gameState.selectedTarget.type === "mirror")
-          || (group === "mechanisms" && gameState.selectedTarget.type === "sculpture"))
+          || (group === "mechanisms" && gameState.selectedTarget.type === "sculpture")
+          || (group === "switches" && gameState.selectedTarget.type === "switch")
+          || (group === "platforms" && gameState.selectedTarget.type === "platform")
+          || (group === "gears" && gameState.selectedTarget.type === "gear")
+          || (group === "crank" && gameState.selectedTarget.type === "crank"))
         && gameState.selectedTarget.index === index) {
         gameState.selectedTarget = null;
         gameState.operator.target = null;
@@ -416,6 +438,66 @@
       } else {
         track.velocity *= -track.restitution;
         track.direction *= -1;
+      }
+    });
+  }
+
+  function updateMechanicalObstacles(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const seconds = delta / 1000;
+
+    sprites.obstacles.forEach((obstacle) => {
+      if (!obstacle.visible) return;
+
+      if (obstacle.kind === "gear") {
+        const nextPhase = obstacle.phase + obstacle.motionSpeed * obstacle.direction * seconds;
+        const nextX = obstacle.homeX + Math.cos(nextPhase) * obstacle.amplitudeX;
+        const nextY = obstacle.homeY + Math.sin(nextPhase) * obstacle.amplitudeY;
+        if (canPlaceSpriteAt(obstacle, nextX, nextY)) {
+          obstacle.phase = nextPhase;
+          obstacle.x = nextX;
+          obstacle.y = nextY;
+        } else {
+          obstacle.direction *= -1;
+        }
+        obstacle.rotation += obstacle.rotationSpeed * (0.35 + gameState.mechanicalPower) * seconds;
+        return;
+      }
+
+      let nextX = obstacle.x + obstacle.direction * obstacle.speed * seconds;
+      if (nextX < obstacle.minX || nextX > obstacle.maxX) {
+        obstacle.direction *= -1;
+        nextX = obstacle.x + obstacle.direction * obstacle.speed * seconds;
+      }
+      if (canPlaceSpriteAt(obstacle, nextX, obstacle.y)) {
+        obstacle.x = Math.max(obstacle.minX, Math.min(obstacle.maxX, nextX));
+      } else {
+        obstacle.direction *= -1;
+      }
+    });
+  }
+
+  function updateInteractivePlatforms(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const seconds = delta / 1000;
+
+    sprites.platforms.forEach((platform, index) => {
+      if (!platform.visible) return;
+      let difference = ((platform.targetAngle - platform.angle + 540) % 360) - 180;
+      if (Math.abs(difference) < 0.1) return;
+
+      const step = Math.sign(difference) * Math.min(Math.abs(difference), platform.rotationSpeed * seconds);
+      const nextAngle = platform.angle + step;
+      if (canPlaceSpriteAt(platform, platform.x, platform.y, nextAngle)) {
+        platform.angle = nextAngle;
+        gameState.platformAngles[index] = ((nextAngle % 360) + 360) % 360;
+      } else {
+        platform.targetAngle = platform.angle;
+        if (gameState.selectedTarget
+          && gameState.selectedTarget.type === "platform"
+          && gameState.selectedTarget.index === index) {
+          operatorStatus.textContent = "Platform rotation blocked by another object.";
+        }
       }
     });
   }
@@ -546,23 +628,36 @@
         const reflectedY = incomingY - 2 * incidence * normalY;
         const targetDistance = toCollectorX * reflectedX + toCollectorY * reflectedY;
         const crossTrack = Math.abs(toCollectorX * reflectedY - toCollectorY * reflectedX);
+        const incomingBlock = findFirstObstacleOnSegment(sourceX, sourceY, mirrorX, mirrorY);
+        const beamLength = Math.min(700, Math.max(120, targetDistance + 24));
+        const rayEndX = mirrorX + reflectedX * beamLength;
+        const rayEndY = mirrorY + reflectedY * beamLength;
+        const reflectedBlock = findFirstObstacleOnSegment(mirrorX, mirrorY, rayEndX, rayEndY);
+        const reflectedBlockBeforeCollector = reflectedBlock && reflectedBlock.distance <= targetDistance;
         const illuminated = gameState.daylight > 0.08
           && targetDistance > 0
           && targetDistance < 650
-          && crossTrack <= collector.collisionRadius + 5;
+          && crossTrack <= collector.collisionRadius + 5
+          && !incomingBlock
+          && !reflectedBlockBeforeCollector;
         if (illuminated) {
           collector.illuminated = true;
           illuminatedCollectors.add(index);
         }
 
-        const beamLength = Math.min(700, Math.max(120, targetDistance + 24));
         beams.push({
           sourceX,
           sourceY,
           mirrorX,
           mirrorY,
-          endX: mirrorX + reflectedX * beamLength,
-          endY: mirrorY + reflectedY * beamLength,
+          incomingEndX: incomingBlock ? incomingBlock.x : mirrorX,
+          incomingEndY: incomingBlock ? incomingBlock.y : mirrorY,
+          endX: reflectedBlock ? reflectedBlock.x : rayEndX,
+          endY: reflectedBlock ? reflectedBlock.y : rayEndY,
+          reflectedVisible: !incomingBlock,
+          blocked: Boolean(incomingBlock || reflectedBlockBeforeCollector),
+          blockedX: incomingBlock ? incomingBlock.x : reflectedBlockBeforeCollector ? reflectedBlock.x : null,
+          blockedY: incomingBlock ? incomingBlock.y : reflectedBlockBeforeCollector ? reflectedBlock.y : null,
           collectorX: collectorPoint.x,
           collectorY: collectorPoint.y,
           intensity: gameState.daylight,
@@ -761,18 +856,20 @@
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(beam.sourceX, beam.sourceY);
-      ctx.lineTo(beam.mirrorX, beam.mirrorY);
+      ctx.lineTo(beam.incomingEndX, beam.incomingEndY);
       ctx.stroke();
 
-      const reflected = ctx.createLinearGradient(beam.mirrorX, beam.mirrorY, beam.endX, beam.endY);
-      reflected.addColorStop(0, `rgba(255, 235, 163, ${alpha})`);
-      reflected.addColorStop(1, "rgba(255, 235, 163, 0)");
-      ctx.strokeStyle = reflected;
-      ctx.lineWidth = beam.illuminated ? 3 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(beam.mirrorX, beam.mirrorY);
-      ctx.lineTo(beam.endX, beam.endY);
-      ctx.stroke();
+      if (beam.reflectedVisible) {
+        const reflected = ctx.createLinearGradient(beam.mirrorX, beam.mirrorY, beam.endX, beam.endY);
+        reflected.addColorStop(0, `rgba(255, 235, 163, ${alpha})`);
+        reflected.addColorStop(1, "rgba(255, 235, 163, 0)");
+        ctx.strokeStyle = reflected;
+        ctx.lineWidth = beam.illuminated ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(beam.mirrorX, beam.mirrorY);
+        ctx.lineTo(beam.endX, beam.endY);
+        ctx.stroke();
+      }
 
       if (beam.illuminated) {
         const glow = ctx.createRadialGradient(
@@ -961,6 +1058,76 @@
     ctx.arc(0, 0, 3, 0, Math.PI * 2);
     ctx.fillStyle = "#d6b77c";
     ctx.fill();
+    ctx.restore();
+  }
+
+  function drawObstacleTracks() {
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(73, 99, 78, .28)";
+    sprites.obstacles.forEach((obstacle) => {
+      if (obstacle.kind !== "barrier" || !obstacle.visible) return;
+      const y = height * obstacle.y;
+      ctx.beginPath();
+      ctx.moveTo(width * obstacle.minX, y);
+      ctx.lineTo(width * obstacle.maxX, y);
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function drawMechanicalObstacle(obstacle) {
+    if (!obstacle.visible) return;
+    const x = width * obstacle.x;
+    const y = height * obstacle.y;
+
+    ctx.save();
+    ctx.translate(x, y);
+    if (obstacle.kind === "gear") {
+      const radius = obstacle.collisionRadius + 2;
+      ctx.rotate(obstacle.rotation);
+      ctx.beginPath();
+      for (let point = 0; point < 24; point++) {
+        const angle = point * Math.PI / 12;
+        const pointRadius = point % 2 === 0 ? radius : radius * 0.78;
+        const pointX = Math.cos(angle) * pointRadius;
+        const pointY = Math.sin(angle) * pointRadius;
+        if (point === 0) ctx.moveTo(pointX, pointY);
+        else ctx.lineTo(pointX, pointY);
+      }
+      ctx.closePath();
+      ctx.fillStyle = obstacle.frame % 2 ? "#aebca8" : "#c0c9b4";
+      ctx.strokeStyle = "#5e7668";
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = "#edf0df";
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#627b6b";
+      ctx.fill();
+    } else {
+      const barWidth = obstacle.collisionRect.width;
+      const barHeight = obstacle.collisionRect.height;
+      ctx.fillStyle = "#728b7d";
+      ctx.fillRect(-barWidth / 2, -barHeight / 2, barWidth, barHeight);
+      ctx.strokeStyle = "#4e6b60";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-barWidth / 2, -barHeight / 2, barWidth, barHeight);
+      ctx.fillStyle = "#e2d4a9";
+      ctx.fillRect(-barWidth * 0.28, -barHeight / 2, 3, barHeight);
+      ctx.fillRect(barWidth * 0.18, -barHeight / 2, 3, barHeight);
+      ctx.fillStyle = "#dce6d5";
+      ctx.beginPath();
+      ctx.arc(-barWidth / 2 + 3, 0, 1.2, 0, Math.PI * 2);
+      ctx.arc(barWidth / 2 - 3, 0, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1243,6 +1410,41 @@
       : circleRectangleOverlap(second, first);
   }
 
+  function findFirstObstacleOnSegment(x1, y1, x2, y2) {
+    const deltaX = x2 - x1;
+    const deltaY = y2 - y1;
+    const length = Math.hypot(deltaX, deltaY);
+    if (length <= 0) return null;
+
+    const segment = {
+      type: "rectangle",
+      x: (x1 + x2) / 2,
+      y: (y1 + y2) / 2,
+      halfWidth: length / 2,
+      halfHeight: 1.5,
+      angle: Math.atan2(deltaY, deltaX),
+    };
+    let firstHit = null;
+    sprites.obstacles.forEach((obstacle) => {
+      if (!obstacle.visible) return;
+      const shape = getCollisionShape(obstacle);
+      if (!collisionShapesOverlap(segment, shape)) return;
+
+      const centerX = shape.x;
+      const centerY = shape.y;
+      const distance = Math.max(0, Math.min(length,
+        ((centerX - x1) * deltaX + (centerY - y1) * deltaY) / length));
+      if (!firstHit || distance < firstHit.distance) {
+        firstHit = {
+          distance,
+          x: x1 + deltaX / length * distance,
+          y: y1 + deltaY / length * distance,
+        };
+      }
+    });
+    return firstHit;
+  }
+
   function getCollisionSprites() {
     return [
       sprites.player,
@@ -1251,6 +1453,9 @@
       ...sprites.mechanisms,
       ...sprites.gears,
       sprites.crank,
+      ...sprites.obstacles,
+      ...sprites.switches,
+      ...sprites.platforms,
       ...sprites.collectors,
     ];
   }
@@ -1263,6 +1468,22 @@
       if (other === sprite || !other.visible) return false;
       return collisionShapesOverlap(shape, getCollisionShape(other));
     });
+  }
+
+  function canEnableObstacleGroup(group) {
+    const candidates = sprites.obstacles.filter((obstacle) => obstacle.group === group && !obstacle.visible);
+    const existing = getCollisionSprites().filter((sprite) => sprite.visible && !candidates.includes(sprite));
+    const enabledShapes = [];
+
+    for (const obstacle of candidates) {
+      const shape = getCollisionShape(obstacle);
+      const bounds = getShapeBounds(shape, obstacle.x, obstacle.y);
+      if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) return false;
+      if (existing.some((sprite) => collisionShapesOverlap(shape, getCollisionShape(sprite)))) return false;
+      if (enabledShapes.some((enabledShape) => collisionShapesOverlap(shape, enabledShape))) return false;
+      enabledShapes.push(shape);
+    }
+    return true;
   }
 
   function approach(current, target, amount) {
@@ -1425,6 +1646,7 @@
     drawSky();
     if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
     drawCollectorTracks();
+    drawObstacleTracks();
     drawMechanicalLinkages();
     drawLightBeams();
     drawWind();
@@ -1436,6 +1658,7 @@
     sprites.gears.forEach(drawGear);
     drawCrank();
     drawCollectors();
+    sprites.obstacles.forEach(drawMechanicalObstacle);
     drawFlowers();
     drawOperator();
   }
@@ -1448,6 +1671,7 @@
       ...sprites.turbines,
       ...sprites.mechanisms,
       ...sprites.gears,
+      ...sprites.obstacles,
       ...sprites.collectors,
     ];
     animatedSprites.forEach((sprite) => {
@@ -1476,6 +1700,7 @@
     updateWindEvents(gameState.isPaused ? 0 : delta);
     advanceWindMechanism(gameState.isPaused ? 0 : delta);
     updateDynamicPhysics(gameState.isPaused ? 0 : delta);
+    updateMechanicalObstacles(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
@@ -1618,6 +1843,7 @@
       mechanism.rotation += transferStep * directionMultiplier * activityMultiplier;
     });
     gameState.crankMomentum = Math.max(0, gameState.crankMomentum - 6 * seconds);
+    gameState.componentStates.crankActive = gameState.crankMomentum > 0;
     updateCrankDisplay();
   }
 
