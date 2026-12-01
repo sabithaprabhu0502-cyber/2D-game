@@ -264,6 +264,15 @@ h1 em { color: #709881; font-weight: 500; }
 
 .wind-slider::-moz-range-thumb { width: 9px; height: 9px; border: 2px solid #f7faf4; border-radius: 50%; background: #719782; box-shadow: 0 1px 5px rgba(48, 89, 72, .3); }
 .slider-labels { justify-content: space-between; color: #9aaba1; font-size: 6px; letter-spacing: 1px; }
+.crank-control { margin-top: 13px; }
+.crank-meter-heading { display: flex; justify-content: space-between; color: #7c9188; font-size: 7px; letter-spacing: 1px; }
+.crank-meter-heading strong { color: #527367; font-size: 9px; }
+.crank-meter { height: 4px; margin-top: 6px; overflow: hidden; border-radius: 4px; background: #dce5db; }
+.crank-meter span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #87a892, #e1bc70); transition: width 120ms linear; }
+.crank-button { width: 100%; margin-top: 9px; padding: 7px 10px; border: 1px solid rgba(113, 143, 132, .36); border-radius: 7px; background: rgba(232, 240, 230, .78); color: #527367; font: inherit; font-size: 9px; letter-spacing: .3px; cursor: pointer; }
+.crank-button:hover:not(:disabled) { background: #e2ecdf; }
+.crank-button:focus-visible { outline: 2px solid #718f84; outline-offset: 2px; }
+.crank-button:disabled { opacity: .55; cursor: not-allowed; }
 
 .footer-note {
   position: absolute;

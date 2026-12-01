@@ -50,6 +50,7 @@
         <strong>MECHANICAL OPERATOR</strong>
         <span>Arrow keys move · Click to select</span>
         <span>Drag rotates · Space interacts · A / D aim · T track</span>
+        <span>Press C or click Turn crank to power the collectors</span>
         <span>Collectors follow tracks · Reflected sunlight charges them</span>
         <small id="operator-status" aria-live="polite">Ready · Score 0</small>
       </aside>
@@ -63,6 +64,13 @@
         <label class="sr-only" for="wind-speed">Wind speed</label>
         <input id="wind-speed" class="wind-slider" type="range" min="0" max="30" value="12" aria-valuetext="12 kilometers per hour">
         <div class="slider-labels"><span>STILL</span><span>A LITTLE MORE</span><span>GUSTY</span></div>
+        <div class="crank-control">
+          <div class="crank-meter-heading"><span>CRANK MOMENTUM</span><strong id="crank-momentum-label">0%</strong></div>
+          <div id="crank-meter" class="crank-meter" role="meter" aria-label="Crank momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="crank-meter-fill"></span>
+          </div>
+          <button id="crank-button" class="crank-button" type="button" aria-label="Turn the mechanical crank">Turn crank</button>
+        </div>
       </section>
 
       <footer class="footer-note">

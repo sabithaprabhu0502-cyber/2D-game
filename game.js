@@ -5,6 +5,10 @@
   const windDirectionButton = document.getElementById("wind-direction");
   const windDirectionLabel = document.getElementById("wind-direction-label");
   const windDirectionArrow = document.getElementById("wind-direction-arrow");
+  const crankButton = document.getElementById("crank-button");
+  const crankMeter = document.getElementById("crank-meter");
+  const crankMeterFill = document.getElementById("crank-meter-fill");
+  const crankMomentumLabel = document.getElementById("crank-momentum-label");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
   const motionToggle = document.getElementById("motion-toggle");
@@ -36,6 +40,7 @@
     windStrength: Number(slider.value),
     windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
     mechanicalPower: Number(slider.value) / Number(slider.max),
+    crankMomentum: 0,
     actionCount: 0,
     collectorHealth: 100,
     mirrorAngle: 0,
@@ -67,8 +72,8 @@
     mechanismActive: sculptures.map(() => false),
     collectorPositions: [
       { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1 } },
-      { x: 0.59, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.59, speed: 0.055, direction: -1 } },
-      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.78, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1 } },
+      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1 } },
+      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1 } },
     ],
     score: 0,
     currentPhase: "garden",
@@ -87,6 +92,7 @@
     ],
     mechanisms: sculptures,
     gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17, rotation: 0 }],
+    crank: { x: 0.47, y: 0.66, visible: true, collisionRadius: 12, rotation: 0 },
     collectors: gameState.collectorPositions,
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
   };
@@ -136,6 +142,15 @@
         y: -Math.cos(radians),
       };
       updateWindDirectionDisplay();
+      draw();
+    },
+    turnCrank() {
+      if (gameState.gameOver || gameState.isPaused) {
+        throw new Error("Cannot turn the crank while the game is paused or over.");
+      }
+      window.gameControls.performAction("turn-crank");
+      gameState.crankMomentum = Math.min(100, gameState.crankMomentum + 24);
+      updateCrankDisplay();
       draw();
     },
     setCollectorHealth(health) {
@@ -268,6 +283,7 @@
     setGameOver(gameOver) {
       if (typeof gameOver !== "boolean") throw new TypeError("Game over must be a boolean.");
       gameState.gameOver = gameOver;
+      updateMotionButton();
     },
     setPaused(isPaused) {
       if (typeof isPaused !== "boolean") throw new TypeError("Paused state must be a boolean.");
@@ -336,7 +352,9 @@
 
   function updateCollectorTracks(delta) {
     if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
-    const step = delta / 1000;
+    const power = getDrivePower();
+    if (power <= 0) return;
+    const step = delta / 1000 * power;
 
     gameState.collectorPositions.forEach((collector) => {
       const track = collector.track;
@@ -362,6 +380,10 @@
         track.direction *= -1;
       }
     });
+  }
+
+  function getDrivePower() {
+    return Math.min(1, gameState.mechanicalPower + gameState.crankMomentum / 100);
   }
 
   function normalizeMirrorAngle(angle) {
@@ -876,6 +898,53 @@
     ctx.restore();
   }
 
+  function drawMechanicalLinkages() {
+    const gear = sprites.gears[0];
+    const collector = sprites.collectors[0];
+    const crank = sprites.crank;
+    if (!gear.visible || !collector.visible || !crank.visible) return;
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(82, 104, 87, .48)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(width * gear.x + 22, height * gear.y);
+    ctx.lineTo(width * crank.x - 12, height * crank.y);
+    ctx.moveTo(width * gear.x, height * gear.y + 22);
+    ctx.lineTo(width * collector.x, height * collector.y - collector.collisionRadius);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCrank() {
+    const crank = sprites.crank;
+    if (!crank.visible) return;
+    const x = width * crank.x;
+    const y = height * crank.y;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = "#718a79";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(crank.rotation);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -23, 4, 0, Math.PI * 2);
+    ctx.fillStyle = gameState.crankMomentum > 0 ? "#f5d894" : "#b9d6d2";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#6e8d7b";
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawCollectors() {
     sprites.collectors.forEach((collector) => {
       if (!collector.visible) return;
@@ -1092,6 +1161,7 @@
       ...sprites.turbines,
       ...sprites.mechanisms,
       ...sprites.gears,
+      sprites.crank,
       ...sprites.collectors,
     ];
   }
@@ -1239,6 +1309,7 @@
     drawSky();
     if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
     drawCollectorTracks();
+    drawMechanicalLinkages();
     drawLightBeams();
     drawWind();
     sprites.turbines.forEach(drawWindTurbine);
@@ -1247,6 +1318,7 @@
     });
     drawMirrors();
     sprites.gears.forEach(drawGear);
+    drawCrank();
     drawCollectors();
     drawFlowers();
     drawOperator();
@@ -1323,34 +1395,52 @@
 
   function advanceWindMechanism(delta) {
     const maximum = Number(slider.max);
-    const power = maximum > 0 ? gameState.windStrength / maximum : 0;
-    gameState.mechanicalPower = power;
-    if (delta <= 0 || gameState.isPaused || gameState.gameOver || power === 0) return;
+    const windPower = maximum > 0 ? gameState.windStrength / maximum : 0;
+    gameState.mechanicalPower = windPower;
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
 
     const { x, y } = gameState.windDirection;
     const direction = Math.abs(x) > 0.001 ? Math.sign(x) : y < 0 ? 1 : -1;
-    const rotationStep = direction * power * 3.6 * delta / 1000;
+    const seconds = delta / 1000;
+    const windRotationStep = direction * windPower * 3.6 * seconds;
+    const crankRotationStep = gameState.crankMomentum / 100 * 5 * seconds;
+    const transferStep = windRotationStep + crankRotationStep;
+    sprites.crank.rotation += crankRotationStep;
     sprites.turbines.forEach((turbine) => {
-      if (turbine.visible) turbine.rotation += rotationStep;
+      if (turbine.visible) turbine.rotation += windRotationStep;
     });
     sprites.gears.forEach((gear, index) => {
-      if (gear.visible) gear.rotation -= rotationStep * (index + 1);
+      if (gear.visible) gear.rotation -= transferStep * (index + 1);
     });
     sprites.mechanisms.forEach((mechanism, index) => {
       if (!mechanism.visible) return;
       const directionMultiplier = index % 2 ? -1 : 1;
       const activityMultiplier = gameState.mechanismActive[index] ? 1.6 : 0.65;
-      mechanism.rotation += rotationStep * directionMultiplier * activityMultiplier;
+      mechanism.rotation += transferStep * directionMultiplier * activityMultiplier;
     });
+    gameState.crankMomentum = Math.max(0, gameState.crankMomentum - 6 * seconds);
+    updateCrankDisplay();
+  }
+
+  function updateCrankDisplay() {
+    const value = Math.round(gameState.crankMomentum);
+    if (crankMomentumLabel.textContent === `${value}%`) return;
+    crankMomentumLabel.textContent = `${value}%`;
+    crankMeterFill.style.width = `${gameState.crankMomentum}%`;
+    crankMeter.setAttribute("aria-valuenow", String(value));
   }
 
   function updateMotionButton() {
     motionToggle.setAttribute("aria-pressed", String(gameState.isPaused));
     motionLabel.textContent = gameState.isPaused ? "Resume garden" : "Pause garden";
     motionIcon.textContent = gameState.isPaused ? "▶" : "Ⅱ";
+    crankButton.disabled = gameState.isPaused || gameState.gameOver;
   }
 
   slider.addEventListener("input", updateWind);
+  crankButton.addEventListener("click", () => {
+    if (!gameState.isPaused && !gameState.gameOver) window.gameControls.turnCrank();
+  });
   windDirectionButton.addEventListener("click", () => {
     const nextDirection = (Math.round(gameState.windDirection.degrees / 45) * 45 + 45) % 360;
     window.gameControls.setWindDirection(nextDirection);
@@ -1441,6 +1531,10 @@
     }
     if (event.code === "Space" && !event.repeat) {
       interactWithSelection();
+      return;
+    }
+    if (event.code === "KeyC" && !event.repeat && !gameState.isPaused && !gameState.gameOver) {
+      window.gameControls.turnCrank();
       return;
     }
     if (event.code === "KeyT" && !event.repeat && gameState.selectedTarget
