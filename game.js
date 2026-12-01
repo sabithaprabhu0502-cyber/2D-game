@@ -7,6 +7,7 @@
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
   const motionIcon = motionToggle.querySelector(".motion-icon");
+  const operatorStatus = document.getElementById("operator-status");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   let width = 0;
@@ -31,12 +32,24 @@
     actionCount: 0,
     collectorHealth: 100,
     mirrorAngle: 0,
+    mirrors: [
+      { x: 0.15, y: 0.79, angle: -12 },
+      { x: 0.45, y: 0.79, angle: 8 },
+      { x: 0.89, y: 0.79, angle: -5 },
+    ],
+    operator: { x: 0.08, y: 0.89, vx: 0, vy: 0, target: null },
+    selectedTarget: null,
+    mechanismActive: sculptures.map(() => false),
     collectorPositions: sculptures.map(({ x, base }) => ({ x, y: base })),
     score: 0,
     currentPhase: "garden",
     gameOver: false,
     isPaused: reducedMotion.matches,
   };
+
+  const keysDown = new Set();
+  const operatorSpeed = 155;
+  const operatorRadius = 11;
 
   window.gameState = gameState;
   window.gameControls = Object.freeze({
@@ -73,6 +86,11 @@
     setMirrorAngle(angle) {
       if (!Number.isFinite(angle)) throw new TypeError("Mirror angle must be a finite number.");
       gameState.mirrorAngle = angle;
+      if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
+        gameState.mirrors[gameState.selectedTarget.index].angle = angle;
+      } else {
+        gameState.mirrors.forEach((mirror) => { mirror.angle = angle; });
+      }
       draw();
     },
     setCollectorPosition(index, x, y) {
@@ -289,8 +307,8 @@
     const baseX = width * item.x;
     const groundY = height * item.base;
     const scale = Math.min(width / 900, height / 620) * item.size;
-    const rotation = elapsed * (0.00018 + gameState.windStrength * 0.000045) * (index % 2 ? -1 : 1)
-      + gameState.mirrorAngle * Math.PI / 180;
+    const rotation = elapsed * (0.00018 + gameState.windStrength * 0.000045
+      + (gameState.mechanismActive[index] ? 0.0012 : 0)) * (index % 2 ? -1 : 1);
     const sway = Math.sin(elapsed * 0.0012 + index * 2) * (0.025 + gameState.windStrength * 0.001);
     const stemHeight = 155 * scale;
 
@@ -316,6 +334,15 @@
 
     ctx.translate(sway * 20 * scale, -stemHeight);
     ctx.rotate(rotation);
+    if (gameState.selectedTarget
+      && gameState.selectedTarget.type === "sculpture"
+      && gameState.selectedTarget.index === index) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 42 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(169, 132, 71, .8)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
     if (item.kind === "pinwheel") {
       for (let blade = 0; blade < 5; blade++) {
         ctx.rotate((Math.PI * 2) / 5);
@@ -376,13 +403,217 @@
     ctx.restore();
   }
 
+  function drawMirrors() {
+    gameState.mirrors.forEach((mirror, index) => {
+      const x = width * mirror.x;
+      const baseY = height * mirror.y;
+      const angle = mirror.angle * Math.PI / 180;
+      const selected = gameState.selectedTarget
+        && gameState.selectedTarget.type === "mirror"
+        && gameState.selectedTarget.index === index;
+
+      ctx.save();
+      ctx.translate(x, baseY);
+      ctx.strokeStyle = "#687f72";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -31);
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+      ctx.translate(0, -34);
+      ctx.rotate(angle);
+      ctx.fillStyle = selected ? "#f5d894" : "#b9d6d2";
+      ctx.strokeStyle = selected ? "#a98447" : "#6e9992";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-17, -6, 34, 12);
+      ctx.strokeRect(-17, -6, 34, 12);
+      ctx.restore();
+    });
+  }
+
+  function drawOperator() {
+    const operator = gameState.operator;
+    const x = width * operator.x;
+    const y = height * operator.y;
+    const selected = gameState.selectedTarget;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(42, 70, 57, .2)";
+    ctx.beginPath();
+    ctx.ellipse(0, 11, 12, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#4d736a";
+    ctx.fillRect(-8, -8, 16, 16);
+    ctx.fillStyle = "#d7b87d";
+    ctx.beginPath();
+    ctx.arc(0, -13, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#46635c";
+    ctx.fillRect(-8, -20, 16, 3);
+    ctx.fillRect(-5, -24, 10, 5);
+    ctx.fillStyle = "#e7eee0";
+    ctx.fillRect(-2, -15, 2, 2);
+    ctx.restore();
+
+    if (selected) {
+      const target = selected.type === "mirror"
+        ? gameState.mirrors[selected.index]
+        : sculptures[selected.index];
+      const targetX = width * target.x;
+      const targetY = height * (selected.type === "mirror" ? target.y - 0.055 : target.base - 0.2);
+      ctx.save();
+      ctx.strokeStyle = "rgba(82, 117, 101, .75)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 25);
+      ctx.lineTo(targetX, targetY);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function isBlocked(x, y) {
+    const obstacles = [
+      ...sculptures.map(({ x: objectX, base }) => ({ x: objectX, y: base, radius: 25 })),
+      ...gameState.mirrors.map(({ x: objectX, y: objectY }) => ({ x: objectX, y: objectY, radius: 17 })),
+    ];
+    return obstacles.some((obstacle) => {
+      const dx = (x - obstacle.x) * width;
+      const dy = (y - obstacle.y) * height;
+      return Math.hypot(dx, dy) < obstacle.radius + operatorRadius;
+    });
+  }
+
+  function approach(current, target, amount) {
+    if (current < target) return Math.min(current + amount, target);
+    return Math.max(current - amount, target);
+  }
+
+  function updateOperator(delta) {
+    if (gameState.isPaused || gameState.gameOver) return;
+
+    const operator = gameState.operator;
+    const horizontal = Number(keysDown.has("ArrowRight")) - Number(keysDown.has("ArrowLeft"));
+    const vertical = Number(keysDown.has("ArrowDown")) - Number(keysDown.has("ArrowUp"));
+    let directionX = horizontal;
+    let directionY = vertical;
+
+    if (horizontal || vertical) {
+      operator.target = null;
+    } else if (operator.target) {
+      directionX = (operator.target.x - operator.x) * width;
+      directionY = (operator.target.y - operator.y) * height;
+      if (Math.hypot(directionX, directionY) < 5) {
+        operator.target = null;
+        directionX = 0;
+        directionY = 0;
+      }
+    }
+
+    const magnitude = Math.hypot(directionX, directionY);
+    if (magnitude) {
+      directionX /= magnitude;
+      directionY /= magnitude;
+    }
+    const targetVx = directionX * operatorSpeed;
+    const targetVy = directionY * operatorSpeed;
+    const acceleration = 900 * delta / 1000;
+    operator.vx = approach(operator.vx, targetVx, acceleration);
+    operator.vy = approach(operator.vy, targetVy, acceleration);
+
+    const nextX = Math.max(0.025, Math.min(0.975, operator.x + operator.vx * delta / 1000 / width));
+    const nextY = Math.max(0.84, Math.min(0.95, operator.y + operator.vy * delta / 1000 / height));
+    if (!isBlocked(nextX, operator.y)) operator.x = nextX;
+    else operator.vx = 0;
+    if (!isBlocked(operator.x, nextY)) operator.y = nextY;
+    else operator.vy = 0;
+  }
+
+  function selectTarget(type, index) {
+    gameState.selectedTarget = { type, index };
+    const target = type === "mirror" ? gameState.mirrors[index] : sculptures[index];
+    const targetY = type === "mirror" ? target.y : target.base;
+    const offset = gameState.operator.x < target.x ? -0.07 : 0.07;
+    gameState.operator.target = {
+      x: Math.max(0.025, Math.min(0.975, target.x + offset)),
+      y: Math.max(0.84, Math.min(0.95, targetY + 0.09)),
+    };
+    if (type === "mirror") gameState.mirrorAngle = target.angle;
+    updateOperatorStatus();
+  }
+
+  function updateOperatorStatus() {
+    if (!operatorStatus) return;
+    const selected = gameState.selectedTarget;
+    if (selected && selected.type === "mirror") {
+      const mirror = gameState.mirrors[selected.index];
+      operatorStatus.textContent = `Mirror ${selected.index + 1} selected · ${Math.round(mirror.angle)}° · Score ${gameState.score}`;
+    } else if (selected) {
+      operatorStatus.textContent = `Sculpture ${selected.index + 1} selected · ${gameState.mechanismActive[selected.index] ? "running" : "idle"} · Score ${gameState.score}`;
+    } else {
+      operatorStatus.textContent = `Ready · Score ${gameState.score}`;
+    }
+  }
+
+  function interactWithSelection() {
+    const selected = gameState.selectedTarget;
+    if (!selected || gameState.isPaused || gameState.gameOver) return;
+    const target = selected.type === "mirror"
+      ? gameState.mirrors[selected.index]
+      : sculptures[selected.index];
+    const targetY = selected.type === "mirror" ? target.y : target.base;
+    const distance = Math.hypot(
+      (gameState.operator.x - target.x) * width,
+      (gameState.operator.y - targetY) * height,
+    );
+    if (distance > 110) {
+      operatorStatus.textContent = "Move closer to operate this mechanism.";
+      return;
+    }
+    if (selected.type === "mirror") {
+      const mirror = gameState.mirrors[selected.index];
+      mirror.angle += 15;
+      gameState.mirrorAngle = mirror.angle;
+      window.gameControls.performAction("adjust-mirror");
+      gameState.currentPhase = "aligning-mirrors";
+      gameState.score += 1;
+    } else {
+      gameState.mechanismActive[selected.index] = !gameState.mechanismActive[selected.index];
+      window.gameControls.performAction("operate-sculpture");
+      gameState.currentPhase = "operating-sculptures";
+      gameState.score += 5;
+    }
+    updateOperatorStatus();
+  }
+
+  function findTargetAt(x, y) {
+    for (let index = 0; index < gameState.mirrors.length; index++) {
+      const mirror = gameState.mirrors[index];
+      if (Math.hypot((x - mirror.x) * width, (y - (mirror.y - 0.055)) * height) < 34) {
+        return { type: "mirror", index };
+      }
+    }
+    for (let index = 0; index < sculptures.length; index++) {
+      const sculpture = sculptures[index];
+      if (Math.hypot((x - sculpture.x) * width, (y - (sculpture.base - 0.2)) * height) < 38) {
+        return { type: "sculpture", index };
+      }
+    }
+    return null;
+  }
+
   function draw() {
     if (!width || !height) return;
     drawSky();
     drawWorkshop();
     drawWind();
     sculptures.forEach(drawSculpture);
+    drawMirrors();
     drawFlowers();
+    drawOperator();
   }
 
   function animate(timestamp) {
@@ -395,6 +626,15 @@
     previousTime = timestamp;
     lastFrameTime = timestamp;
     if (!gameState.isPaused) elapsed += delta;
+    updateOperator(delta);
+    if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
+      const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
+      if (direction && gameState.selectedTarget && gameState.selectedTarget.type === "mirror" && !gameState.isPaused) {
+        const mirror = gameState.mirrors[gameState.selectedTarget.index];
+        mirror.angle += direction * delta * 0.07;
+        gameState.mirrorAngle = mirror.angle;
+      }
+    }
     draw();
     window.requestAnimationFrame(animate);
   }
@@ -414,6 +654,43 @@
   }
 
   slider.addEventListener("input", updateWind);
+  canvas.addEventListener("pointerdown", (event) => {
+    if (gameState.isPaused || gameState.gameOver) return;
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    const target = findTargetAt(x, y);
+    if (target) {
+      selectTarget(target.type, target.index);
+      window.gameControls.performAction(`select-${target.type}`);
+    } else {
+      gameState.selectedTarget = null;
+      gameState.operator.target = {
+        x: Math.max(0.025, Math.min(0.975, x)),
+        y: Math.max(0.84, Math.min(0.95, y)),
+      };
+    }
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.target.closest && event.target.closest("input, button, a")) return;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(event.code)) {
+      event.preventDefault();
+    }
+    if (event.code === "Space" && !event.repeat) {
+      interactWithSelection();
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD"].includes(event.code)) {
+      keysDown.add(event.code);
+      if (!event.repeat && (event.code === "KeyA" || event.code === "KeyD")
+        && gameState.selectedTarget && gameState.selectedTarget.type === "mirror"
+        && !gameState.isPaused && !gameState.gameOver) {
+        window.gameControls.performAction("adjust-mirror");
+      }
+    }
+  });
+  window.addEventListener("keyup", (event) => keysDown.delete(event.code));
+  window.addEventListener("blur", () => keysDown.clear());
   motionToggle.addEventListener("click", () => {
     window.gameControls.setPaused(!gameState.isPaused);
   });
