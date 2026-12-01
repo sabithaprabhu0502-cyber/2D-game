@@ -1,6 +1,8 @@
 (() => {
   const canvas = document.getElementById("garden");
-  const ctx = canvas.getContext("2d");
+  let ctx = canvas.getContext("2d");
+  const workshopCanvas = document.createElement("canvas");
+  const workshopContext = workshopCanvas.getContext("2d");
   const slider = document.getElementById("wind-speed");
   const windDirectionButton = document.getElementById("wind-direction");
   const windDirectionLabel = document.getElementById("wind-direction-label");
@@ -61,6 +63,8 @@
   let pixelRatio = 1;
   let previousTime = 0;
   let lastFrameTime = 0;
+  let simulationAccumulator = 0;
+  let animationFrameId = null;
   let elapsed = 0;
   let particles = [];
   let feedbackParticles = [];
@@ -72,7 +76,8 @@
   let nextGearSoundAt = 0;
   let lastCollisionFeedbackAt = -Infinity;
   let lastMirrorSoundAt = -Infinity;
-  const frameInterval = 1000 / 60;
+  const frameInterval = 15;
+  const simulationStep = 1000 / 60;
   const randomInRange = (min, max) => min + Math.random() * (max - min);
   const level3Difficulty = Object.freeze({
     level: 3,
@@ -124,6 +129,20 @@
     { title: "Drive both collectors right", hint: "Set gravity Right and move both collectors along their tracks." },
     { title: "Synchronize the mirror array", hint: "Align all three mirrors and satisfy every live objective together." },
   ];
+  const phaseLabels = {
+    garden: "Garden exploration",
+    "puzzle-gravity": "Gravity alignment",
+    "puzzle-collector-movement": "Collector movement",
+    "puzzle-light-alignment": "Mirror synchronization",
+    "puzzle-complete": "Puzzle complete",
+    "day-ended": "Day ended — puzzle incomplete",
+    "aligning-mirrors": "Mirror alignment",
+    "operating-sculptures": "Sculpture operation",
+    "operating-switches": "Switch operation",
+    "rotating-platforms": "Platform rotation",
+    "operating-gears": "Gear operation",
+    "operating-crank": "Crank operation",
+  };
   const gravityDirections = [
     { x: 0, y: 1, label: "Down", arrow: "↓" },
     { x: -1, y: 0, label: "Left", arrow: "←" },
@@ -266,6 +285,30 @@
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
   };
   gameState.sprites = sprites;
+  const collisionSprites = [
+    sprites.player,
+    ...sprites.mirrors,
+    ...sprites.turbines,
+    ...sprites.mechanisms,
+    ...sprites.gears,
+    sprites.crank,
+    ...sprites.obstacles,
+    ...sprites.switches,
+    ...sprites.platforms,
+    ...sprites.collectors,
+  ];
+  const animatedSprites = [
+    sprites.player,
+    sprites.sun,
+    ...sprites.mirrors,
+    ...sprites.turbines,
+    ...sprites.mechanisms,
+    ...sprites.gears,
+    ...sprites.obstacles,
+    ...sprites.switches,
+    ...sprites.platforms,
+    ...sprites.collectors,
+  ];
 
   const keysDown = new Set();
   const operatorSpeed = 155;
@@ -497,6 +540,9 @@
     setPaused(isPaused) {
       if (typeof isPaused !== "boolean") throw new TypeError("Paused state must be a boolean.");
       gameState.isPaused = isPaused;
+      previousTime = 0;
+      lastFrameTime = 0;
+      simulationAccumulator = 0;
       updateMasterSoundGain();
       updateAmbientWindSound();
       if (isPaused) {
@@ -505,17 +551,32 @@
         gameState.operator.vy = 0;
       }
       updateMotionButton();
+      if (!isPaused) scheduleAnimation();
     },
   });
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
-    pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const nextPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    if (bounds.width === width && bounds.height === height && nextPixelRatio === pixelRatio) return;
+    pixelRatio = nextPixelRatio;
     width = bounds.width;
     height = bounds.height;
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    workshopCanvas.width = canvas.width;
+    workshopCanvas.height = canvas.height;
+    if (!width || !height) return;
+    const visibleContext = ctx;
+    ctx = workshopContext;
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    try {
+      drawWorkshop();
+    } finally {
+      ctx = visibleContext;
+    }
     particles = Array.from({ length: Math.max(12, Math.round(width / 48)) }, (_, index) => ({
       x: (index * 137.5) % width,
       y: height * (0.25 + ((index * 0.618) % 0.58)),
@@ -915,14 +976,20 @@
   function updateFeedbackParticles(delta) {
     if (delta <= 0 || gameState.isPaused) return;
     const seconds = delta / 1000;
-    feedbackParticles.forEach((particle) => {
+    let remainingParticles = 0;
+    for (let index = 0; index < feedbackParticles.length; index++) {
+      const particle = feedbackParticles[index];
       particle.x += particle.vx * seconds;
       particle.y += particle.vy * seconds;
       particle.vx *= 0.96;
       particle.vy *= 0.96;
       particle.remaining -= delta;
-    });
-    feedbackParticles = feedbackParticles.filter((particle) => particle.remaining > 0);
+      if (particle.remaining > 0) {
+        feedbackParticles[remainingParticles] = particle;
+        remainingParticles += 1;
+      }
+    }
+    feedbackParticles.length = remainingParticles;
   }
 
   function drawFeedbackParticles() {
@@ -1978,25 +2045,31 @@
   }
 
   function rectanglesOverlap(first, second) {
-    const firstAxes = [
-      { x: Math.cos(first.angle), y: Math.sin(first.angle) },
-      { x: -Math.sin(first.angle), y: Math.cos(first.angle) },
-    ];
-    const secondAxes = [
-      { x: Math.cos(second.angle), y: Math.sin(second.angle) },
-      { x: -Math.sin(second.angle), y: Math.cos(second.angle) },
-    ];
-    const axes = [...firstAxes, ...secondAxes];
-    return axes.every((axis) => {
-      const centerDistance = Math.abs(
-        (second.x - first.x) * axis.x + (second.y - first.y) * axis.y,
-      );
-      const firstRadius = first.halfWidth * Math.abs(firstAxes[0].x * axis.x + firstAxes[0].y * axis.y)
-        + first.halfHeight * Math.abs(firstAxes[1].x * axis.x + firstAxes[1].y * axis.y);
-      const secondRadius = second.halfWidth * Math.abs(secondAxes[0].x * axis.x + secondAxes[0].y * axis.y)
-        + second.halfHeight * Math.abs(secondAxes[1].x * axis.x + secondAxes[1].y * axis.y);
-      return centerDistance < firstRadius + secondRadius;
-    });
+    const firstCos = Math.cos(first.angle);
+    const firstSin = Math.sin(first.angle);
+    const secondCos = Math.cos(second.angle);
+    const secondSin = Math.sin(second.angle);
+    const centerX = second.x - first.x;
+    const centerY = second.y - first.y;
+
+    for (let index = 0; index < 4; index++) {
+      const axisX = index < 2
+        ? index === 0 ? firstCos : -firstSin
+        : index === 2 ? secondCos : -secondSin;
+      const axisY = index < 2
+        ? index === 0 ? firstSin : firstCos
+        : index === 2 ? secondSin : secondCos;
+      const firstLocalX = firstCos * axisX + firstSin * axisY;
+      const firstLocalY = -firstSin * axisX + firstCos * axisY;
+      const secondLocalX = secondCos * axisX + secondSin * axisY;
+      const secondLocalY = -secondSin * axisX + secondCos * axisY;
+      const firstRadius = first.halfWidth * Math.abs(firstLocalX)
+        + first.halfHeight * Math.abs(firstLocalY);
+      const secondRadius = second.halfWidth * Math.abs(secondLocalX)
+        + second.halfHeight * Math.abs(secondLocalY);
+      if (Math.abs(centerX * axisX + centerY * axisY) >= firstRadius + secondRadius) return false;
+    }
+    return true;
   }
 
   function circleRectangleOverlap(circle, rectangle) {
@@ -2062,34 +2135,20 @@
     return firstHit;
   }
 
-  function getCollisionSprites() {
-    return [
-      sprites.player,
-      ...sprites.mirrors,
-      ...sprites.turbines,
-      ...sprites.mechanisms,
-      ...sprites.gears,
-      sprites.crank,
-      ...sprites.obstacles,
-      ...sprites.switches,
-      ...sprites.platforms,
-      ...sprites.collectors,
-    ];
-  }
-
   function canPlaceSpriteAt(sprite, x, y, angle) {
     const shape = getCollisionShape(sprite, x, y, angle);
     const bounds = getShapeBounds(shape, x, y);
     if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) return false;
-    return !getCollisionSprites().some((other) => {
-      if (other === sprite || !other.visible) return false;
-      return collisionShapesOverlap(shape, getCollisionShape(other));
-    });
+    for (const other of collisionSprites) {
+      if (other === sprite || !other.visible) continue;
+      if (collisionShapesOverlap(shape, getCollisionShape(other))) return false;
+    }
+    return true;
   }
 
   function canEnableObstacleGroup(group) {
     const candidates = sprites.obstacles.filter((obstacle) => obstacle.group === group && !obstacle.visible);
-    const existing = getCollisionSprites().filter((sprite) => sprite.visible && !candidates.includes(sprite));
+    const existing = collisionSprites.filter((sprite) => sprite.visible && !candidates.includes(sprite));
     const enabledShapes = [];
 
     for (const obstacle of candidates) {
@@ -2264,7 +2323,7 @@
   function finalizeScore(completedPuzzle) {
     if (gameState.scoringFinalized) return;
     if (completedPuzzle) {
-      const remainingSeconds = Math.floor(Math.max(0, dayDuration - elapsed) / 1000);
+      const remainingSeconds = Math.floor(Math.max(0, dayDuration * (1 - gameState.dayProgress)) / 1000);
       awardPoints("timeBonus", remainingSeconds * scoringRules.timeBonusPerRemainingSecond);
       const actionsSaved = Math.max(0, scoringRules.efficientActionPar - gameState.actionCount);
       awardPoints("efficiencyBonus", actionsSaved * scoringRules.efficientActionPointsPerActionSaved);
@@ -2305,33 +2364,32 @@
     }
   }
 
-  function getLevel3FinalObjectives() {
-    return [
-      {
-        label: `East wind ${level3Difficulty.requiredWindBase}+ km/h`,
-        complete: gameState.windBaseStrength >= level3Difficulty.requiredWindBase
-          && gameState.windDirection.label === "E"
-          && gameState.windStrength >= level3Difficulty.requiredLiveWind,
-      },
-      { label: "gravity pointing Right", complete: gameState.gravityDirectionIndex === 3 },
-      {
-        label: `energy reserve at ${level3Difficulty.requiredEnergy}%`,
-        complete: !gameState.mechanicalStalled && gameState.energyReserve >= level3Difficulty.requiredEnergy,
-      },
-      {
-        label: "all three mirrors tracking and reflecting",
-        complete: gameState.mirrors.length === 3
-          && gameState.mirrors.every((mirror) => mirror.visible && mirror.tracking && mirror.illuminated),
-      },
-      {
-        label: `each collector charged to ${level3Difficulty.requiredCollectorCharge}%`,
-        complete: gameState.collectorPositions.every(
-          (collector) => collector.visible && collector.energy >= level3Difficulty.requiredCollectorCharge,
-        ),
-      },
-      { label: "both collectors illuminated together", complete: gameState.dualTargetsLit },
-    ];
-  }
+  const level3FinalObjectives = [
+    {
+      label: `East wind ${level3Difficulty.requiredWindBase}+ km/h`,
+      isComplete: () => gameState.windBaseStrength >= level3Difficulty.requiredWindBase
+        && gameState.windDirection.label === "E"
+        && gameState.windStrength >= level3Difficulty.requiredLiveWind,
+    },
+    { label: "gravity pointing Right", isComplete: () => gameState.gravityDirectionIndex === 3 },
+    {
+      label: `energy reserve at ${level3Difficulty.requiredEnergy}%`,
+      isComplete: () => !gameState.mechanicalStalled
+        && gameState.energyReserve >= level3Difficulty.requiredEnergy,
+    },
+    {
+      label: "all three mirrors tracking and reflecting",
+      isComplete: () => gameState.mirrors.length === 3
+        && gameState.mirrors.every((mirror) => mirror.visible && mirror.tracking && mirror.illuminated),
+    },
+    {
+      label: `each collector charged to ${level3Difficulty.requiredCollectorCharge}%`,
+      isComplete: () => gameState.collectorPositions.every(
+        (collector) => collector.visible && collector.energy >= level3Difficulty.requiredCollectorCharge,
+      ),
+    },
+    { label: "both collectors illuminated together", isComplete: () => gameState.dualTargetsLit },
+  ];
 
   function getPuzzleInstruction() {
     if (gameState.puzzleCompleted) {
@@ -2353,13 +2411,16 @@
       if (gameState.gravityDirectionIndex !== 3) return `Set gravity to Right · current: ${gameState.gravityDirection.label}.`;
       return "Use rightward gravity to move both collectors at least a quarter-track to the right.";
     } else if (gameState.puzzleStep === 3) {
-      const objectives = getLevel3FinalObjectives();
-      const completedObjectives = objectives.filter((objective) => objective.complete).length;
-      const missingObjective = objectives.find((objective) => !objective.complete);
-      if (missingObjective) {
-        return `${completedObjectives}/${objectives.length} simultaneous objectives · need ${missingObjective.label}.`;
+      let completedObjectives = 0;
+      let missingObjective = null;
+      for (const objective of level3FinalObjectives) {
+        if (objective.isComplete()) completedObjectives += 1;
+        else if (!missingObjective) missingObjective = objective;
       }
-      return `All ${objectives.length} objectives active · hold for ${Math.ceil(Math.max(0, level3Difficulty.finalLightHoldSeconds - gameState.puzzleLightHold))} more second(s).`;
+      if (missingObjective) {
+        return `${completedObjectives}/${level3FinalObjectives.length} simultaneous objectives · need ${missingObjective.label}.`;
+      }
+      return `All ${level3FinalObjectives.length} objectives active · hold for ${Math.ceil(Math.max(0, level3Difficulty.finalLightHoldSeconds - gameState.puzzleLightHold))} more second(s).`;
     }
 
     return puzzleStages[gameState.puzzleStep].hint;
@@ -2415,7 +2476,13 @@
         awardPoints("puzzle", 5);
       }
     } else if (gameState.puzzleStep === 3) {
-      const alignmentReady = getLevel3FinalObjectives().every((objective) => objective.complete);
+      let alignmentReady = true;
+      for (const objective of level3FinalObjectives) {
+        if (!objective.isComplete()) {
+          alignmentReady = false;
+          break;
+        }
+      }
       gameState.puzzleLightHold = alignmentReady
         ? gameState.puzzleLightHold + Math.max(0, delta) / 1000
         : 0;
@@ -2554,7 +2621,9 @@
   function draw() {
     if (!width || !height) return;
     drawSky();
-    if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
+    if (sprites.structures.some((structure) => structure.visible)) {
+      ctx.drawImage(workshopCanvas, 0, 0, width, height);
+    }
     drawCollectorTracks();
     drawObstacleTracks();
     drawMechanicalLinkages();
@@ -2577,18 +2646,6 @@
   }
 
   function advanceSpriteFrames(delta) {
-    const animatedSprites = [
-      sprites.player,
-      sprites.sun,
-      ...sprites.mirrors,
-      ...sprites.turbines,
-      ...sprites.mechanisms,
-      ...sprites.gears,
-      ...sprites.obstacles,
-      ...sprites.switches,
-      ...sprites.platforms,
-      ...sprites.collectors,
-    ];
     animatedSprites.forEach((sprite) => {
       if (!sprite.visible || sprite.frameCount < 2) return;
       sprite.frameTime = (sprite.frameTime || 0) + delta;
@@ -2599,33 +2656,44 @@
     });
   }
 
+  function scheduleAnimation() {
+    if (animationFrameId === null) animationFrameId = window.requestAnimationFrame(animate);
+  }
+
   function animate(timestamp) {
-    if (timestamp - lastFrameTime < frameInterval) {
-      window.requestAnimationFrame(animate);
+    animationFrameId = null;
+    if (gameState.isPaused) {
+      updateGameHud();
+      draw();
       return;
     }
-    if (!previousTime) previousTime = timestamp;
-    const delta = Math.min(timestamp - previousTime, 100);
+    if (timestamp - lastFrameTime < frameInterval) {
+      scheduleAnimation();
+      return;
+    }
+    const delta = previousTime ? Math.min(Math.max(0, timestamp - previousTime), 100) : 0;
     previousTime = timestamp;
     lastFrameTime = timestamp;
-    if (!gameState.isPaused) {
-      elapsed += delta;
-      advanceSpriteFrames(delta);
+    elapsed += delta;
+    simulationAccumulator += delta;
+    while (simulationAccumulator >= simulationStep) {
+      advanceSpriteFrames(simulationStep);
+      updateWindEvents(simulationStep);
+      advanceWindMechanism(simulationStep);
+      updateDynamicPhysics(simulationStep);
+      updateMechanicalObstacles(simulationStep);
+      updateInteractivePlatforms(simulationStep);
+      updateCollectorTracks(simulationStep);
+      updateSunlight(simulationStep);
+      updateEnergyManagement(simulationStep);
+      advancePuzzle(simulationStep);
+      updateOperator(simulationStep);
+      updateFeedbackParticles(simulationStep);
+      simulationAccumulator -= simulationStep;
     }
-    updateWindEvents(gameState.isPaused ? 0 : delta);
-    advanceWindMechanism(gameState.isPaused ? 0 : delta);
-    updateDynamicPhysics(gameState.isPaused ? 0 : delta);
-    updateMechanicalObstacles(gameState.isPaused ? 0 : delta);
-    updateInteractivePlatforms(gameState.isPaused ? 0 : delta);
-    updateCollectorTracks(gameState.isPaused ? 0 : delta);
-    updateSunlight(gameState.isPaused ? 0 : delta);
-    updateEnergyManagement(gameState.isPaused ? 0 : delta);
-    advancePuzzle(gameState.isPaused ? 0 : delta);
-    updateOperator(delta);
-    updateFeedbackParticles(gameState.isPaused ? 0 : delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
-      if (direction && gameState.selectedTarget && gameState.selectedTarget.type === "mirror" && !gameState.isPaused) {
+      if (direction && gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
         const mirror = gameState.mirrors[gameState.selectedTarget.index];
         mirror.tracking = false;
         const nextAngle = normalizeMirrorAngle(mirror.targetAngle + direction * delta * 0.07);
@@ -2637,24 +2705,10 @@
     }
     updateGameHud();
     draw();
-    window.requestAnimationFrame(animate);
+    scheduleAnimation();
   }
 
   function updateGameHud() {
-    const phaseLabels = {
-      garden: "Garden exploration",
-      "puzzle-gravity": "Gravity alignment",
-      "puzzle-collector-movement": "Collector movement",
-      "puzzle-light-alignment": "Mirror synchronization",
-      "puzzle-complete": "Puzzle complete",
-      "day-ended": "Day ended — puzzle incomplete",
-      "aligning-mirrors": "Mirror alignment",
-      "operating-sculptures": "Sculpture operation",
-      "operating-switches": "Switch operation",
-      "rotating-platforms": "Platform rotation",
-      "operating-gears": "Gear operation",
-      "operating-crank": "Crank operation",
-    };
     const phase = phaseLabels[gameState.currentPhase] || "Garden operation";
     if (currentPhaseLabel && currentPhaseLabel.textContent !== phase) {
       currentPhaseLabel.textContent = phase;
@@ -2976,6 +3030,12 @@
   });
   restartButton.addEventListener("click", () => window.location.reload());
   window.addEventListener("resize", resize);
+  document.addEventListener("visibilitychange", () => {
+    previousTime = 0;
+    lastFrameTime = 0;
+    simulationAccumulator = 0;
+    if (document.hidden && !gameState.isPaused) window.gameControls.setPaused(true);
+  });
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
 
   updateWind();
@@ -2989,5 +3049,5 @@
   updateEnergyDisplay();
   updateScoreDisplay();
   updateGameHud();
-  window.requestAnimationFrame(animate);
+  scheduleAnimation();
 })();
