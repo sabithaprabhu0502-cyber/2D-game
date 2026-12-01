@@ -30,6 +30,19 @@
   const puzzleTitle = document.getElementById("puzzle-title");
   const puzzleInstruction = document.getElementById("puzzle-instruction");
   const puzzleProgressBar = document.getElementById("puzzle-progress");
+  const scoreTotal = document.getElementById("score-total");
+  const scoreFinalLabel = document.getElementById("score-final-label");
+  const scoreBreakdownElements = {
+    illumination: document.getElementById("score-illumination"),
+    dualTarget: document.getElementById("score-dual-target"),
+    puzzle: document.getElementById("score-puzzle"),
+    mechanical: document.getElementById("score-mechanical"),
+    timeBonus: document.getElementById("score-time-bonus"),
+    efficiencyBonus: document.getElementById("score-efficiency-bonus"),
+    achievementBonus: document.getElementById("score-achievement-bonus"),
+  };
+  const achievementCountLabel = document.getElementById("achievement-count");
+  const achievementList = document.getElementById("achievement-list");
   const windPanel = document.querySelector(".wind-panel");
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
@@ -73,6 +86,22 @@
     finalLightHoldSeconds: 2.5,
   });
   const dayDuration = level3Difficulty.dayDuration;
+  const scoringRules = Object.freeze({
+    illuminationPointsPerCollectorSecond: 3,
+    dualTargetBonus: 25,
+    timeBonusPerRemainingSecond: 8,
+    efficientActionPar: 40,
+    efficientActionPointsPerActionSaved: 10,
+    sustainedLightCollectorSeconds: 20,
+  });
+  const achievementDefinitions = [
+    { id: "first-light", name: "First Light", description: "Illuminate a collector.", points: 25 },
+    { id: "sustained-light", name: "Sun Keeper", description: "Collect 20 illuminated collector-seconds.", points: 50 },
+    { id: "dual-target", name: "Twin Focus", description: "Illuminate both collectors together.", points: 75 },
+    { id: "efficient-operator", name: "Efficient Operator", description: "Complete the puzzle in 40 actions or fewer.", points: 100 },
+    { id: "no-stalls", name: "Steady Engineer", description: "Complete the puzzle without a mechanical stall.", points: 75 },
+    { id: "puzzle-master", name: "Puzzle Master", description: "Complete all four puzzle stages.", points: 100 },
+  ];
   const initialDayProgress = 0.15;
   const puzzleStages = [
     { title: "Harness the east wind", hint: `Set wind to ${level3Difficulty.requiredWindBase}+ km/h, point it East, then turn the crank.` },
@@ -117,6 +146,22 @@
     mechanicalStalled: false,
     stallReason: null,
     actionCount: 0,
+    scoreBreakdown: {
+      illumination: 0,
+      dualTarget: 0,
+      puzzle: 0,
+      mechanical: 0,
+      timeBonus: 0,
+      efficiencyBonus: 0,
+      achievementBonus: 0,
+    },
+    achievements: achievementDefinitions.map((achievement) => ({ ...achievement, unlocked: false })),
+    illuminationPointRemainders: [0, 0],
+    illuminatedCollectorSeconds: 0,
+    mechanicalStallCount: 0,
+    dualTargetBonusAwarded: false,
+    scoringFinalized: false,
+    finalScore: null,
     difficultyLevel: level3Difficulty.level,
     difficultyName: level3Difficulty.name,
     difficultyConfig: level3Difficulty,
@@ -397,6 +442,8 @@
     setScore(score) {
       if (!Number.isFinite(score) || score < 0) throw new RangeError("Score must be a non-negative number.");
       gameState.score = score;
+      if (gameState.scoringFinalized) gameState.finalScore = score;
+      updateScoreDisplay();
       updateOperatorStatus();
     },
     setCurrentPhase(phase) {
@@ -406,6 +453,7 @@
     setGameOver(gameOver) {
       if (typeof gameOver !== "boolean") throw new TypeError("Game over must be a boolean.");
       gameState.gameOver = gameOver;
+      if (gameOver) finalizeScore(gameState.puzzleCompleted);
       updateMotionButton();
     },
     setPaused(isPaused) {
@@ -747,18 +795,40 @@
     gameState.illuminatedCollectors = Array.from(illuminatedCollectors);
     const bothTargetsLit = gameState.collectorPositions.length === 2
       && illuminatedCollectors.size === 2;
+    if (bothTargetsLit && !gameState.dualTargetBonusAwarded) {
+      awardPoints("dualTarget", scoringRules.dualTargetBonus);
+      gameState.dualTargetBonusAwarded = true;
+      unlockAchievement("dual-target");
+    }
     if (bothTargetsLit && !gameState.dualTargetsLit) {
-      gameState.score += 25;
       gameState.dualTargetCount += 1;
     }
     const dualTargetStateChanged = bothTargetsLit !== gameState.dualTargetsLit;
     gameState.dualTargetsLit = bothTargetsLit;
     if (delta > 0) {
       const seconds = delta / 1000;
-      gameState.collectorPositions.forEach((collector) => {
+      gameState.collectorPositions.forEach((collector, index) => {
         const rate = collector.illuminated ? 14 : -8;
         collector.energy = Math.max(0, Math.min(100, collector.energy + rate * seconds));
+        if (collector.illuminated) {
+          gameState.illuminationPointRemainders[index] += delta;
+          const wholeSeconds = Math.floor(gameState.illuminationPointRemainders[index] / 1000);
+          if (wholeSeconds > 0) {
+            awardPoints(
+              "illumination",
+              wholeSeconds * scoringRules.illuminationPointsPerCollectorSecond,
+            );
+            gameState.illuminationPointRemainders[index] %= 1000;
+          }
+        }
       });
+      if (illuminatedCollectors.size > 0) {
+        gameState.illuminatedCollectorSeconds += seconds * illuminatedCollectors.size;
+        unlockAchievement("first-light");
+        if (gameState.illuminatedCollectorSeconds >= scoringRules.sustainedLightCollectorSeconds) {
+          unlockAchievement("sustained-light");
+        }
+      }
     }
     if (gameState.illuminatedCollectors.join(",") !== previousIlluminated || dualTargetStateChanged) {
       updateOperatorStatus();
@@ -776,6 +846,7 @@
       return;
     }
 
+    const wasStalled = gameState.mechanicalStalled;
     const seconds = delta / 1000;
     const collectorOutput = gameState.collectorPositions.reduce((output, collector) => {
       if (!collector.visible || !collector.illuminated) return output;
@@ -822,6 +893,7 @@
     } else if (gameState.mechanicalStalled && !hasWind && !hasCrankPower) {
       gameState.stallReason = "wind";
     }
+    if (!wasStalled && gameState.mechanicalStalled) gameState.mechanicalStallCount += 1;
 
     const stalled = gameState.componentStates.stalled;
     stalled.turbines = gameState.windStrength < 3.5;
@@ -1838,6 +1910,82 @@
     return groups[type] && groups[type][index];
   }
 
+  function awardPoints(category, points) {
+    if (gameState.scoringFinalized) return;
+    if (!Object.prototype.hasOwnProperty.call(gameState.scoreBreakdown, category)) {
+      throw new RangeError(`Unknown score category: ${category}.`);
+    }
+    if (!Number.isFinite(points) || points < 0) {
+      throw new RangeError("Score awards must be a non-negative finite number.");
+    }
+    const awardedPoints = Math.floor(points);
+    if (awardedPoints === 0) return;
+    gameState.score += awardedPoints;
+    gameState.scoreBreakdown[category] += awardedPoints;
+    updateScoreDisplay();
+    updateOperatorStatus();
+  }
+
+  function unlockAchievement(id) {
+    if (gameState.scoringFinalized) return;
+    const achievement = gameState.achievements.find((entry) => entry.id === id);
+    if (!achievement || achievement.unlocked) return;
+    achievement.unlocked = true;
+    awardPoints("achievementBonus", achievement.points);
+    updateScoreDisplay();
+  }
+
+  function updateScoreDisplay() {
+    if (scoreTotal) scoreTotal.textContent = gameState.score.toLocaleString();
+    Object.keys(scoreBreakdownElements).forEach((category) => {
+      const element = scoreBreakdownElements[category];
+      if (element) element.textContent = gameState.scoreBreakdown[category].toLocaleString();
+    });
+    if (achievementCountLabel) {
+      const unlockedCount = gameState.achievements.filter((achievement) => achievement.unlocked).length;
+      achievementCountLabel.textContent = `${unlockedCount}/${gameState.achievements.length}`;
+    }
+    if (achievementList) {
+      achievementList.querySelectorAll("li[data-achievement-id]").forEach((item) => {
+        const achievement = gameState.achievements.find(
+          (entry) => entry.id === item.dataset.achievementId,
+        );
+        if (!achievement) return;
+        item.classList.toggle("is-unlocked", achievement.unlocked);
+        item.setAttribute(
+          "aria-label",
+          `${achievement.name}: ${achievement.description} ${achievement.unlocked ? "Unlocked." : "Locked."}`,
+        );
+        const status = item.querySelector(".achievement-state");
+        if (status) status.textContent = achievement.unlocked ? "UNLOCKED" : "LOCKED";
+      });
+    }
+    if (scoreFinalLabel) {
+      scoreFinalLabel.hidden = gameState.finalScore === null;
+      if (gameState.finalScore !== null) {
+        scoreFinalLabel.textContent = `FINAL SCORE · ${gameState.finalScore.toLocaleString()}`;
+      }
+    }
+  }
+
+  function finalizeScore(completedPuzzle) {
+    if (gameState.scoringFinalized) return;
+    if (completedPuzzle) {
+      const remainingSeconds = Math.floor(Math.max(0, dayDuration - elapsed) / 1000);
+      awardPoints("timeBonus", remainingSeconds * scoringRules.timeBonusPerRemainingSecond);
+      const actionsSaved = Math.max(0, scoringRules.efficientActionPar - gameState.actionCount);
+      awardPoints("efficiencyBonus", actionsSaved * scoringRules.efficientActionPointsPerActionSaved);
+      if (gameState.actionCount <= scoringRules.efficientActionPar) {
+        unlockAchievement("efficient-operator");
+      }
+      if (gameState.mechanicalStallCount === 0) unlockAchievement("no-stalls");
+      unlockAchievement("puzzle-master");
+    }
+    gameState.finalScore = gameState.score;
+    gameState.scoringFinalized = true;
+    updateScoreDisplay();
+  }
+
   function updateOperatorStatus() {
     if (!operatorStatus) return;
     const selected = gameState.selectedTarget;
@@ -1955,13 +2103,13 @@
       if (windReady) {
         gameState.puzzleStep = 1;
         gameState.currentPhase = "puzzle-gravity";
-        gameState.score += 5;
+        awardPoints("puzzle", 5);
       }
     } else if (gameState.puzzleStep === 1 && gameState.gravityDirectionIndex === 1) {
       gameState.puzzleCollectorStart = gameState.collectorPositions.map((collector) => collector.x);
       gameState.puzzleStep = 2;
       gameState.currentPhase = "puzzle-collector-movement";
-      gameState.score += 5;
+      awardPoints("puzzle", 5);
     } else if (gameState.puzzleStep === 2 && gameState.gravityDirectionIndex === 3) {
       const collectorsMovedRight = gameState.collectorPositions.every((collector, index) => {
         const start = gameState.puzzleCollectorStart && gameState.puzzleCollectorStart[index];
@@ -1971,7 +2119,7 @@
       if (collectorsMovedRight) {
         gameState.puzzleStep = 3;
         gameState.currentPhase = "puzzle-light-alignment";
-        gameState.score += 5;
+        awardPoints("puzzle", 5);
       }
     } else if (gameState.puzzleStep === 3) {
       const alignmentReady = getLevel3FinalObjectives().every((objective) => objective.complete);
@@ -1981,7 +2129,8 @@
       if (gameState.puzzleLightHold >= level3Difficulty.finalLightHoldSeconds) {
         gameState.puzzleCompleted = true;
         gameState.currentPhase = "puzzle-complete";
-        gameState.score += 50;
+        awardPoints("puzzle", 50);
+        finalizeScore(true);
       }
     }
 
@@ -2014,12 +2163,12 @@
       gameState.mirrorAngle = mirror.angle;
       window.gameControls.performAction("adjust-mirror");
       gameState.currentPhase = "aligning-mirrors";
-      gameState.score += 1;
+      awardPoints("mechanical", 1);
     } else if (selected.type === "sculpture") {
       gameState.mechanismActive[selected.index] = !gameState.mechanismActive[selected.index];
       window.gameControls.performAction("operate-sculpture");
       gameState.currentPhase = "operating-sculptures";
-      gameState.score += 5;
+      awardPoints("mechanical", 5);
     } else if (selected.type === "switch") {
       const control = sprites.switches[selected.index];
       const nextState = !control.active;
@@ -2034,7 +2183,7 @@
       });
       window.gameControls.performAction("toggle-switch");
       gameState.currentPhase = "operating-switches";
-      gameState.score += 2;
+      awardPoints("mechanical", 2);
     } else if (selected.type === "platform") {
       const platform = sprites.platforms[selected.index];
       const nextAngle = ((platform.targetAngle + 45) % 360 + 360) % 360;
@@ -2045,7 +2194,7 @@
       platform.targetAngle = nextAngle;
       window.gameControls.performAction("rotate-platform");
       gameState.currentPhase = "rotating-platforms";
-      gameState.score += 1;
+      awardPoints("mechanical", 1);
     } else if (selected.type === "gear") {
       const gear = sprites.gears[selected.index];
       const physics = gear.physics;
@@ -2061,7 +2210,7 @@
       gameState.componentStates.gears[selected.index] = !gameState.componentStates.gears[selected.index];
       window.gameControls.performAction("operate-gear");
       gameState.currentPhase = "operating-gears";
-      gameState.score += 2;
+      awardPoints("mechanical", 2);
     } else if (selected.type === "crank") {
       window.gameControls.turnCrank();
       gameState.currentPhase = "operating-crank";
@@ -2482,5 +2631,6 @@
   updateOperatorStatus();
   updatePuzzleDisplay();
   updateEnergyDisplay();
+  updateScoreDisplay();
   window.requestAnimationFrame(animate);
 })();

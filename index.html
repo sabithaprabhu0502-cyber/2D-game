@@ -102,6 +102,36 @@
         </div>
       </section>
 
+      <details class="score-panel">
+        <summary>
+          <span class="score-summary-label">GARDEN SCORE</span>
+          <strong id="score-total" aria-live="polite">0</strong>
+          <span class="score-achievement-count">ACHIEVEMENTS <b id="achievement-count">0/6</b></span>
+        </summary>
+        <div class="score-details">
+          <div class="score-breakdown" aria-label="Score breakdown">
+            <div><span>ILLUMINATION</span><strong id="score-illumination">0</strong></div>
+            <div><span>DUAL TARGET</span><strong id="score-dual-target">0</strong></div>
+            <div><span>PUZZLE</span><strong id="score-puzzle">0</strong></div>
+            <div><span>MECHANICAL ACTIONS</span><strong id="score-mechanical">0</strong></div>
+            <div><span>TIME BONUS</span><strong id="score-time-bonus">0</strong></div>
+            <div><span>EFFICIENT ACTIONS</span><strong id="score-efficiency-bonus">0</strong></div>
+            <div><span>ACHIEVEMENTS</span><strong id="score-achievement-bonus">0</strong></div>
+          </div>
+          <p class="score-rules">3 pts/collector-sec · 25 dual · 8/second left · 10/action under 40</p>
+          <strong class="achievement-heading">ACHIEVEMENTS</strong>
+          <ul id="achievement-list" aria-live="polite" aria-relevant="text">
+            <li data-achievement-id="first-light"><span>First Light</span><span class="achievement-state">LOCKED</span></li>
+            <li data-achievement-id="sustained-light"><span>Sun Keeper</span><span class="achievement-state">LOCKED</span></li>
+            <li data-achievement-id="dual-target"><span>Twin Focus</span><span class="achievement-state">LOCKED</span></li>
+            <li data-achievement-id="efficient-operator"><span>Efficient Operator</span><span class="achievement-state">LOCKED</span></li>
+            <li data-achievement-id="no-stalls"><span>Steady Engineer</span><span class="achievement-state">LOCKED</span></li>
+            <li data-achievement-id="puzzle-master"><span>Puzzle Master</span><span class="achievement-state">LOCKED</span></li>
+          </ul>
+          <p id="score-final-label" class="score-final" hidden></p>
+        </div>
+      </details>
+
       <footer class="footer-note">
         <span class="footer-sparkle" aria-hidden="true">✳</span>
         <span>TAKE A DEEP BREATH</span>
