@@ -46,6 +46,7 @@
     playerAction: null,
     gravityDirection: { x: 0, y: 1, label: "Down" },
     gravityDirectionIndex: 0,
+    gravityAcceleration: 420,
     windStrength: Number(slider.value),
     windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
     mechanicalPower: Number(slider.value) / Number(slider.max),
@@ -72,6 +73,7 @@
       vy: 0,
       gravityVx: 0,
       gravityVy: 0,
+      gravityFriction: 0.3,
       target: null,
       visible: true,
       frame: 0,
@@ -82,9 +84,9 @@
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
     collectorPositions: [
-      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1, velocity: 0 } },
-      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1, velocity: 0 } },
-      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1, velocity: 0 } },
+      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1, velocity: 0, friction: 0.985, restitution: 0.35 } },
+      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
+      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
     ],
     score: 0,
     currentPhase: "garden",
@@ -102,8 +104,8 @@
       { x: 0.93, y: 0.68, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 12, collisionOffsetY: -25, rotation: 0 },
     ],
     mechanisms: sculptures,
-    gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17, rotation: 0 }],
-    crank: { x: 0.47, y: 0.66, visible: true, collisionRadius: 12, rotation: 0 },
+    gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17, rotation: 0, physics: { vx: 0, vy: 0, friction: 0.985, restitution: 0.28, maxVelocity: 240 } }],
+    crank: { x: 0.47, y: 0.66, visible: true, collisionRadius: 12, rotation: 0, physics: { vx: 0, vy: 0, friction: 0.985, restitution: 0.28, maxVelocity: 240 } },
     collectors: gameState.collectorPositions,
     structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
   };
@@ -135,6 +137,12 @@
         ? x > 0 ? 3 : 1
         : y > 0 ? 0 : 2;
       applyGravityDirection(directionIndex);
+    },
+    setGravityAcceleration(acceleration) {
+      if (!Number.isFinite(acceleration) || acceleration < 0 || acceleration > 2000) {
+        throw new RangeError("Gravity acceleration must be between 0 and 2000 pixels per second squared.");
+      }
+      gameState.gravityAcceleration = acceleration;
     },
     setWindStrength(strength) {
       if (!Number.isFinite(strength) || strength < Number(slider.min) || strength > Number(slider.max)) {
@@ -376,17 +384,19 @@
       const horizontal = track.axis === "horizontal";
       const gravityComponent = horizontal ? gameState.gravityDirection.x : gameState.gravityDirection.y;
       const dimension = horizontal ? width : height;
-      track.velocity = Math.max(-70, Math.min(70, track.velocity + gravityComponent * 180 * seconds));
+      track.velocity = Math.max(-70, Math.min(70,
+        (track.velocity + gravityComponent * gameState.gravityAcceleration * seconds)
+          * Math.pow(track.friction, seconds * 60)));
       const coordinate = horizontal ? collector.x : collector.y;
       let next = coordinate + track.direction * track.speed * power * seconds
         + track.velocity * seconds / dimension;
       if (next < track.min) {
         next = track.min;
-        track.velocity = Math.abs(track.velocity) * 0.35;
+        track.velocity = Math.abs(track.velocity) * track.restitution;
         track.direction = 1;
       } else if (next > track.max) {
         next = track.max;
-        track.velocity = -Math.abs(track.velocity) * 0.35;
+        track.velocity = -Math.abs(track.velocity) * track.restitution;
         track.direction = -1;
       }
 
@@ -396,7 +406,7 @@
         collector.x = nextX;
         collector.y = nextY;
       } else {
-        track.velocity *= -0.35;
+        track.velocity *= -track.restitution;
         track.direction *= -1;
       }
     });
@@ -404,6 +414,45 @@
 
   function getDrivePower() {
     return Math.min(1, gameState.mechanicalPower + gameState.crankMomentum / 100);
+  }
+
+  function updateDynamicPhysics(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const seconds = delta / 1000;
+    const bodies = [...sprites.gears, sprites.crank];
+
+    bodies.forEach((body) => {
+      const physics = body.physics;
+      if (!body.visible || !physics) return;
+
+      physics.vx += gameState.gravityDirection.x * gameState.gravityAcceleration * seconds;
+      physics.vy += gameState.gravityDirection.y * gameState.gravityAcceleration * seconds;
+      const friction = Math.pow(physics.friction, seconds * 60);
+      physics.vx *= friction;
+      physics.vy *= friction;
+      const speed = Math.hypot(physics.vx, physics.vy);
+      if (speed > physics.maxVelocity) {
+        const scale = physics.maxVelocity / speed;
+        physics.vx *= scale;
+        physics.vy *= scale;
+      }
+
+      const nextX = body.x + physics.vx * seconds / width;
+      if (canPlaceSpriteAt(body, nextX, body.y)) {
+        body.x = nextX;
+      } else {
+        physics.vx *= -physics.restitution;
+        physics.vy *= friction;
+      }
+
+      const nextY = body.y + physics.vy * seconds / height;
+      if (canPlaceSpriteAt(body, body.x, nextY)) {
+        body.y = nextY;
+      } else {
+        physics.vy *= -physics.restitution;
+        physics.vx *= friction;
+      }
+    });
   }
 
   function normalizeMirrorAngle(angle) {
@@ -1251,8 +1300,8 @@
   function applyGravityToOperator(delta) {
     const operator = gameState.operator;
     const seconds = delta / 1000;
-    const drag = Math.pow(0.3, seconds);
-    const acceleration = 520 * seconds;
+    const drag = Math.pow(operator.gravityFriction, seconds);
+    const acceleration = gameState.gravityAcceleration * seconds;
     operator.gravityVx = Math.max(-180, Math.min(180,
       (operator.gravityVx + gameState.gravityDirection.x * acceleration) * drag));
     operator.gravityVy = Math.max(-180, Math.min(180,
@@ -1402,6 +1451,7 @@
       advanceSpriteFrames(delta);
     }
     advanceWindMechanism(gameState.isPaused ? 0 : delta);
+    updateDynamicPhysics(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
@@ -1533,6 +1583,7 @@
         x: Math.max(0.04, Math.min(0.96, x)),
         y: Math.max(0.08, Math.min(0.96, y)),
       };
+      window.gameControls.performAction("move-operator");
     }
   });
   canvas.addEventListener("pointermove", (event) => {
@@ -1601,12 +1652,16 @@
       return;
     }
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD"].includes(event.code)) {
-      keysDown.add(event.code);
-      if (!event.repeat && (event.code === "KeyA" || event.code === "KeyD")
-        && gameState.selectedTarget && gameState.selectedTarget.type === "mirror"
-        && !gameState.isPaused && !gameState.gameOver) {
-        window.gameControls.performAction("adjust-mirror");
-        updateOperatorStatus();
+      if (!gameState.isPaused && !gameState.gameOver) {
+        if (event.code.startsWith("Arrow") && !event.repeat && !keysDown.has(event.code)) {
+          window.gameControls.performAction("move-operator");
+        }
+        keysDown.add(event.code);
+        if (!event.repeat && (event.code === "KeyA" || event.code === "KeyD")
+          && gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
+          window.gameControls.performAction("adjust-mirror");
+          updateOperatorStatus();
+        }
       }
     }
   });
