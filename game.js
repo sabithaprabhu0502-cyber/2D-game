@@ -12,8 +12,6 @@
   let width = 0;
   let height = 0;
   let pixelRatio = 1;
-  let wind = Number(slider.value);
-  let paused = reducedMotion.matches;
   let previousTime = 0;
   let lastFrameTime = 0;
   let elapsed = 0;
@@ -25,6 +23,85 @@
     { x: 0.53, base: 0.79, size: 1, kind: "petal", color: "#718f84", accent: "#c5cfad" },
     { x: 0.76, base: 0.81, size: 0.69, kind: "orb", color: "#d1a96b", accent: "#e5d7b6" },
   ];
+
+  const gameState = {
+    playerAction: null,
+    gravityDirection: { x: 0, y: 1 },
+    windStrength: Number(slider.value),
+    actionCount: 0,
+    collectorHealth: 100,
+    mirrorAngle: 0,
+    collectorPositions: sculptures.map(({ x, base }) => ({ x, y: base })),
+    score: 0,
+    currentPhase: "garden",
+    gameOver: false,
+    isPaused: reducedMotion.matches,
+  };
+
+  window.gameState = gameState;
+  window.gameControls = Object.freeze({
+    performAction(action) {
+      if (gameState.gameOver || gameState.isPaused) {
+        throw new Error("Cannot perform an action while the game is paused or over.");
+      }
+      if (typeof action !== "string" || !action.trim()) {
+        throw new TypeError("Action must be a non-empty string.");
+      }
+      gameState.playerAction = action;
+      gameState.actionCount += 1;
+    },
+    setGravityDirection(x, y) {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) {
+        throw new TypeError("Gravity direction must be a non-zero finite vector.");
+      }
+      const magnitude = Math.hypot(x, y);
+      gameState.gravityDirection = { x: x / magnitude, y: y / magnitude };
+    },
+    setWindStrength(strength) {
+      if (!Number.isFinite(strength) || strength < Number(slider.min) || strength > Number(slider.max)) {
+        throw new RangeError(`Wind strength must be between ${slider.min} and ${slider.max}.`);
+      }
+      slider.value = String(strength);
+      updateWind();
+    },
+    setCollectorHealth(health) {
+      if (!Number.isFinite(health) || health < 0 || health > 100) {
+        throw new RangeError("Collector health must be between 0 and 100.");
+      }
+      gameState.collectorHealth = health;
+    },
+    setMirrorAngle(angle) {
+      if (!Number.isFinite(angle)) throw new TypeError("Mirror angle must be a finite number.");
+      gameState.mirrorAngle = angle;
+      draw();
+    },
+    setCollectorPosition(index, x, y) {
+      if (!Number.isInteger(index) || index < 0 || index >= gameState.collectorPositions.length) {
+        throw new RangeError("Collector index is out of range.");
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+        throw new RangeError("Collector coordinates must be between 0 and 1.");
+      }
+      gameState.collectorPositions[index] = { x, y };
+    },
+    setScore(score) {
+      if (!Number.isFinite(score) || score < 0) throw new RangeError("Score must be a non-negative number.");
+      gameState.score = score;
+    },
+    setCurrentPhase(phase) {
+      if (typeof phase !== "string" || !phase.trim()) throw new TypeError("Phase must be a non-empty string.");
+      gameState.currentPhase = phase;
+    },
+    setGameOver(gameOver) {
+      if (typeof gameOver !== "boolean") throw new TypeError("Game over must be a boolean.");
+      gameState.gameOver = gameOver;
+    },
+    setPaused(isPaused) {
+      if (typeof isPaused !== "boolean") throw new TypeError("Paused state must be a boolean.");
+      gameState.isPaused = isPaused;
+      updateMotionButton();
+    },
+  });
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
@@ -191,14 +268,14 @@
   }
 
   function drawWind() {
-    if (wind < 2) return;
+    if (gameState.windStrength < 2) return;
     ctx.save();
     ctx.lineWidth = 1;
     for (const particle of particles) {
-      const speed = 16 + wind * 2.8;
+      const speed = 16 + gameState.windStrength * 2.8;
       const x = (particle.x + elapsed * speed / 1000) % (width + 60) - 30;
       const y = particle.y + Math.sin(elapsed * 0.0007 + particle.phase) * 8;
-      const alpha = 0.12 + Math.min(wind / 90, 0.13);
+      const alpha = 0.12 + Math.min(gameState.windStrength / 90, 0.13);
       ctx.strokeStyle = `rgba(255,255,245,${alpha})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -212,8 +289,9 @@
     const baseX = width * item.x;
     const groundY = height * item.base;
     const scale = Math.min(width / 900, height / 620) * item.size;
-    const rotation = elapsed * (0.00018 + wind * 0.000045) * (index % 2 ? -1 : 1);
-    const sway = Math.sin(elapsed * 0.0012 + index * 2) * (0.025 + wind * 0.001);
+    const rotation = elapsed * (0.00018 + gameState.windStrength * 0.000045) * (index % 2 ? -1 : 1)
+      + gameState.mirrorAngle * Math.PI / 180;
+    const sway = Math.sin(elapsed * 0.0012 + index * 2) * (0.025 + gameState.windStrength * 0.001);
     const stemHeight = 155 * scale;
 
     ctx.save();
@@ -292,7 +370,7 @@
       ctx.globalAlpha = 0.27 + (i % 4) * 0.08;
       ctx.fillStyle = i % 3 === 0 ? "#f5e6bf" : i % 3 === 1 ? "#e5d7c5" : "#f4f1d9";
       ctx.beginPath();
-      ctx.arc(x + Math.sin(elapsed * 0.001 + i) * (1 + wind * 0.08), y, size, 0, Math.PI * 2);
+      ctx.arc(x + Math.sin(elapsed * 0.001 + i) * (1 + gameState.windStrength * 0.08), y, size, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -316,29 +394,28 @@
     const delta = Math.min(timestamp - previousTime, 100);
     previousTime = timestamp;
     lastFrameTime = timestamp;
-    if (!paused) elapsed += delta;
+    if (!gameState.isPaused) elapsed += delta;
     draw();
     window.requestAnimationFrame(animate);
   }
 
   function updateWind() {
-    wind = Number(slider.value);
-    windValue.textContent = String(wind);
-    slider.setAttribute("aria-valuetext", `${wind} kilometers per hour`);
-    slider.style.setProperty("--progress", `${(wind / Number(slider.max)) * 100}%`);
-    windState.textContent = wind < 5 ? "STILL" : wind < 18 ? "GENTLE" : wind < 25 ? "BREEZY" : "GUSTY";
+    gameState.windStrength = Number(slider.value);
+    windValue.textContent = String(gameState.windStrength);
+    slider.setAttribute("aria-valuetext", `${gameState.windStrength} kilometers per hour`);
+    slider.style.setProperty("--progress", `${(gameState.windStrength / Number(slider.max)) * 100}%`);
+    windState.textContent = gameState.windStrength < 5 ? "STILL" : gameState.windStrength < 18 ? "GENTLE" : gameState.windStrength < 25 ? "BREEZY" : "GUSTY";
   }
 
   function updateMotionButton() {
-    motionToggle.setAttribute("aria-pressed", String(paused));
-    motionLabel.textContent = paused ? "Resume garden" : "Pause garden";
-    motionIcon.textContent = paused ? "▶" : "Ⅱ";
+    motionToggle.setAttribute("aria-pressed", String(gameState.isPaused));
+    motionLabel.textContent = gameState.isPaused ? "Resume garden" : "Pause garden";
+    motionIcon.textContent = gameState.isPaused ? "▶" : "Ⅱ";
   }
 
   slider.addEventListener("input", updateWind);
   motionToggle.addEventListener("click", () => {
-    paused = !paused;
-    updateMotionButton();
+    window.gameControls.setPaused(!gameState.isPaused);
   });
   window.addEventListener("resize", resize);
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
