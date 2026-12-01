@@ -42,9 +42,9 @@
     lightBeams: [],
     illuminatedCollectors: [],
     mirrors: [
-      { x: 0.14, y: 0.79, angle: -12, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.39, y: 0.79, angle: 8, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
-      { x: 0.92, y: 0.79, angle: -5, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.14, y: 0.79, angle: -12, targetAngle: -12, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.39, y: 0.79, angle: 8, targetAngle: 8, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
+      { x: 0.92, y: 0.79, angle: -5, targetAngle: -5, tracking: true, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRect: { width: 34, height: 14, offsetY: -34 } },
     ],
     operator: {
       x: 0.08,
@@ -93,6 +93,7 @@
 
   const keysDown = new Set();
   const operatorSpeed = 155;
+  let mirrorDrag = null;
 
   window.gameState = gameState;
   window.gameSprites = sprites;
@@ -139,11 +140,11 @@
       gameState.mirrorAngle = normalizedAngle;
       if (affectedMirrors.length === 1 && gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
         const mirror = affectedMirrors[0];
-        mirror.angle = normalizedAngle;
+        mirror.targetAngle = normalizedAngle;
         mirror.tracking = false;
       } else {
         affectedMirrors.forEach((mirror) => {
-          mirror.angle = normalizedAngle;
+          mirror.targetAngle = normalizedAngle;
           mirror.tracking = false;
         });
       }
@@ -368,15 +369,17 @@
           const desiredAngle = Math.hypot(normalX, normalY) > 0.0001
             ? Math.atan2(normalY, normalX) - Math.PI / 2
             : Math.atan2(targetDirectionY, targetDirectionX);
-          const desiredDegrees = normalizeMirrorAngle(desiredAngle * 180 / Math.PI);
-          const currentDegrees = normalizeMirrorAngle(mirror.angle);
-          let difference = desiredDegrees - currentDegrees;
-          if (difference > 90) difference -= 180;
-          if (difference < -90) difference += 180;
-          const blend = delta === 0 ? 1 : Math.min(1, delta * 0.006);
-          const nextAngle = normalizeMirrorAngle(currentDegrees + difference * blend);
-          if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
+          mirror.targetAngle = normalizeMirrorAngle(desiredAngle * 180 / Math.PI);
         }
+
+        const currentDegrees = normalizeMirrorAngle(mirror.angle);
+        const targetDegrees = normalizeMirrorAngle(mirror.targetAngle);
+        let difference = targetDegrees - currentDegrees;
+        if (difference > 90) difference -= 180;
+        if (difference < -90) difference += 180;
+        const blend = Math.min(1, delta * 0.008);
+        const nextAngle = normalizeMirrorAngle(currentDegrees + difference * blend);
+        if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
 
         const incomingX = -sourceDirectionX;
         const incomingY = -sourceDirectionY;
@@ -1091,8 +1094,8 @@
     if (selected.type === "mirror") {
       const mirror = gameState.mirrors[selected.index];
       mirror.tracking = false;
-      const nextAngle = normalizeMirrorAngle(mirror.angle + 15);
-      if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
+      const nextAngle = normalizeMirrorAngle(mirror.targetAngle + 15);
+      if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.targetAngle = nextAngle;
       gameState.mirrorAngle = mirror.angle;
       window.gameControls.performAction("adjust-mirror");
       gameState.currentPhase = "aligning-mirrors";
@@ -1180,8 +1183,8 @@
       if (direction && gameState.selectedTarget && gameState.selectedTarget.type === "mirror" && !gameState.isPaused) {
         const mirror = gameState.mirrors[gameState.selectedTarget.index];
         mirror.tracking = false;
-        const nextAngle = normalizeMirrorAngle(mirror.angle + direction * delta * 0.07);
-        if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.angle = nextAngle;
+        const nextAngle = normalizeMirrorAngle(mirror.targetAngle + direction * delta * 0.07);
+        if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.targetAngle = nextAngle;
         gameState.mirrorAngle = mirror.angle;
         updateSunlight(0);
         updateOperatorStatus();
@@ -1208,6 +1211,7 @@
   slider.addEventListener("input", updateWind);
   canvas.addEventListener("pointerdown", (event) => {
     if (gameState.isPaused || gameState.gameOver) return;
+    mirrorDrag = null;
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / bounds.width;
     const y = (event.clientY - bounds.top) / bounds.height;
@@ -1215,6 +1219,22 @@
     if (target) {
       selectTarget(target.type, target.index);
       window.gameControls.performAction(`select-${target.type}`);
+      if (target.type === "mirror") {
+        const mirror = gameState.mirrors[target.index];
+        const pivotX = bounds.left + width * mirror.x;
+        const pivotY = bounds.top + height * mirror.y - 34;
+        mirrorDrag = {
+          index: target.index,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startPointerAngle: Math.atan2(event.clientY - pivotY, event.clientX - pivotX),
+          startMirrorAngle: mirror.angle,
+          started: false,
+        };
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = "grabbing";
+      }
     } else {
       gameState.selectedTarget = null;
       gameState.operator.target = {
@@ -1223,6 +1243,51 @@
       };
     }
   });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!mirrorDrag) {
+      const bounds = canvas.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) / bounds.width;
+      const y = (event.clientY - bounds.top) / bounds.height;
+      const target = findTargetAt(x, y);
+      canvas.style.cursor = target && target.type === "mirror" ? "grab" : "crosshair";
+      return;
+    }
+    if (mirrorDrag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - mirrorDrag.startX;
+    const dy = event.clientY - mirrorDrag.startY;
+    if (!mirrorDrag.started && Math.hypot(dx, dy) < 3) return;
+
+    const mirror = gameState.mirrors[mirrorDrag.index];
+    if (!mirror.visible || gameState.isPaused || gameState.gameOver) return;
+    if (!mirrorDrag.started) {
+      mirror.tracking = false;
+      mirror.targetAngle = mirror.angle;
+      mirrorDrag.started = true;
+      window.gameControls.performAction("rotate-mirror");
+    }
+
+    const bounds = canvas.getBoundingClientRect();
+    const pivotX = bounds.left + width * mirror.x;
+    const pivotY = bounds.top + height * mirror.y - 34;
+    const pointerAngle = Math.atan2(event.clientY - pivotY, event.clientX - pivotX);
+    const pointerDelta = Math.atan2(
+      Math.sin(pointerAngle - mirrorDrag.startPointerAngle),
+      Math.cos(pointerAngle - mirrorDrag.startPointerAngle),
+    );
+    const nextAngle = normalizeMirrorAngle(mirrorDrag.startMirrorAngle + pointerDelta * 180 / Math.PI);
+    if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) {
+      window.gameControls.setMirrorAngle(nextAngle);
+    }
+  });
+  function finishMirrorDrag(event) {
+    if (!mirrorDrag || mirrorDrag.pointerId !== event.pointerId) return;
+    mirrorDrag = null;
+    canvas.style.cursor = "crosshair";
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+  canvas.addEventListener("pointerup", finishMirrorDrag);
+  canvas.addEventListener("pointercancel", finishMirrorDrag);
+  canvas.addEventListener("lostpointercapture", finishMirrorDrag);
   window.addEventListener("keydown", (event) => {
     if (event.target.closest && event.target.closest("input, button, a")) return;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(event.code)) {
@@ -1250,7 +1315,10 @@
     }
   });
   window.addEventListener("keyup", (event) => keysDown.delete(event.code));
-  window.addEventListener("blur", () => keysDown.clear());
+  window.addEventListener("blur", () => {
+    keysDown.clear();
+    mirrorDrag = null;
+  });
   motionToggle.addEventListener("click", () => {
     window.gameControls.setPaused(!gameState.isPaused);
   });
