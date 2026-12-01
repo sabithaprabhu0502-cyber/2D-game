@@ -64,7 +64,7 @@
       <section class="wind-panel" aria-label="Wind controls">
         <div class="wind-panel-top">
           <div class="wind-title"><span class="wind-glyph" aria-hidden="true">〰</span><span>THE BREEZE</span></div>
-          <span class="wind-status"><span class="status-dot"></span> <span id="wind-state">GENTLE</span></span>
+          <span class="wind-status"><span class="status-dot" aria-hidden="true"></span> <span id="wind-state" role="status" aria-live="polite" aria-atomic="true">GENTLE</span></span>
         </div>
         <div class="wind-reading"><span id="wind-value">12</span><span class="wind-unit">km/h</span><button id="wind-direction" class="wind-direction" type="button" aria-label="Wind direction southwest; activate to change"><span id="wind-direction-arrow" aria-hidden="true">↑</span><span id="wind-direction-label">SW</span></button></div>
         <label class="sr-only" for="wind-speed">Wind speed</label>

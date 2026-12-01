@@ -234,6 +234,12 @@ h1 em { color: #709881; font-weight: 500; }
 .wind-glyph { color: #7d9e8d; font-size: 16px; }
 .wind-status { gap: 7px; color: #86a18b; font-size: 7px; letter-spacing: 1.2px; }
 .status-dot { width: 5px; height: 5px; box-shadow: none; }
+.wind-status .status-dot { transition: background-color .25s ease, box-shadow .25s ease; }
+.wind-panel.is-gust .wind-status { color: #b27b54; }
+.wind-panel.is-gust .status-dot { background: #d78c59; box-shadow: 0 0 0 4px rgba(215, 140, 89, .16); animation: gust-pulse .55s ease-in-out infinite alternate; }
+.wind-panel.is-lull .wind-status { color: #8299a0; }
+.wind-panel.is-lull .status-dot { background: #92aab0; box-shadow: 0 0 0 4px rgba(146, 170, 176, .15); }
+@keyframes gust-pulse { to { transform: scale(1.45); } }
 .wind-reading { gap: 5px; margin: 12px 0 5px; color: #375654; }
 .wind-reading #wind-value { font: 500 34px/1 "Manrope", sans-serif; letter-spacing: -1.5px; }
 .wind-unit { align-self: flex-end; padding-bottom: 4px; color: #82938d; font-size: 10px; }

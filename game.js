@@ -13,6 +13,7 @@
   const gravityLabel = document.getElementById("gravity-label");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
+  const windPanel = document.querySelector(".wind-panel");
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
   const motionIcon = motionToggle.querySelector(".motion-icon");
@@ -47,9 +48,16 @@
     gravityDirection: { x: 0, y: 1, label: "Down" },
     gravityDirectionIndex: 0,
     gravityAcceleration: 420,
+    windBaseStrength: Number(slider.value),
     windStrength: Number(slider.value),
     windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
     mechanicalPower: Number(slider.value) / Number(slider.max),
+    windEvent: "calm",
+    windEventCountdown: 4 + Math.random() * 5,
+    windEventRemaining: 0,
+    windEventDuration: 0,
+    windEventIntensity: 0,
+    windEventStrengthModifier: 0,
     crankMomentum: 0,
     actionCount: 0,
     collectorHealth: 100,
@@ -717,7 +725,8 @@
   function drawWind() {
     if (gameState.windStrength < 2) return;
     ctx.save();
-    ctx.lineWidth = 1;
+    const gustIntensity = gameState.windEvent === "gust" ? gameState.windEventIntensity : 0;
+    ctx.lineWidth = 1 + gustIntensity * 0.6;
     const direction = gameState.windDirection;
     for (const particle of particles) {
       const speed = 16 + gameState.windStrength * 2.8;
@@ -725,15 +734,16 @@
       const sway = Math.sin(elapsed * 0.0007 + particle.phase) * 8;
       const x = ((particle.x + direction.x * travel - direction.y * sway) % width + width) % width;
       const y = ((particle.y + direction.y * travel + direction.x * sway) % height + height) % height;
-      const alpha = 0.12 + Math.min(gameState.windStrength / 90, 0.13);
+      const alpha = 0.12 + Math.min(gameState.windStrength / 90, 0.13) + gustIntensity * 0.08;
+      const length = particle.length * (1 + gustIntensity * 0.9);
       ctx.strokeStyle = `rgba(255,255,245,${alpha})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.quadraticCurveTo(
-        x + direction.x * particle.length * 0.45 - direction.y * 2,
-        y + direction.y * particle.length * 0.45 + direction.x * 2,
-        x + direction.x * particle.length,
-        y + direction.y * particle.length,
+        x + direction.x * length * 0.45 - direction.y * 2,
+        y + direction.y * length * 0.45 + direction.x * 2,
+        x + direction.x * length,
+        y + direction.y * length,
       );
       ctx.stroke();
     }
@@ -1463,6 +1473,7 @@
       elapsed += delta;
       advanceSpriteFrames(delta);
     }
+    updateWindEvents(gameState.isPaused ? 0 : delta);
     advanceWindMechanism(gameState.isPaused ? 0 : delta);
     updateDynamicPhysics(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
@@ -1485,12 +1496,78 @@
   }
 
   function updateWind() {
-    gameState.windStrength = Number(slider.value);
-    gameState.mechanicalPower = gameState.windStrength / Number(slider.max);
-    windValue.textContent = String(gameState.windStrength);
-    slider.setAttribute("aria-valuetext", `${gameState.windStrength} kilometers per hour`);
-    slider.style.setProperty("--progress", `${(gameState.windStrength / Number(slider.max)) * 100}%`);
-    windState.textContent = gameState.windStrength < 5 ? "STILL" : gameState.windStrength < 18 ? "GENTLE" : gameState.windStrength < 25 ? "BREEZY" : "GUSTY";
+    gameState.windBaseStrength = Number(slider.value);
+    updateEffectiveWind();
+  }
+
+  function updateEffectiveWind() {
+    const maximum = Number(slider.max);
+    const base = gameState.windBaseStrength;
+    const target = gameState.windEvent === "gust"
+      ? Math.min(maximum, base + gameState.windEventStrengthModifier)
+      : gameState.windEvent === "lull"
+        ? base * gameState.windEventStrengthModifier
+        : base;
+    const strength = base + (target - base) * gameState.windEventIntensity;
+
+    gameState.windStrength = Math.max(0, Math.min(maximum, strength));
+    gameState.mechanicalPower = maximum > 0 ? gameState.windStrength / maximum : 0;
+    windValue.textContent = String(Math.round(gameState.windStrength));
+    const eventLabel = gameState.windEvent === "gust"
+      ? "gust"
+      : gameState.windEvent === "lull"
+        ? "lull"
+        : "calm";
+    slider.setAttribute("aria-valuetext",
+      `${gameState.windBaseStrength} kilometers per hour baseline; ${Math.round(gameState.windStrength)} current during ${eventLabel}`);
+    slider.style.setProperty("--progress", `${(gameState.windBaseStrength / maximum) * 100}%`);
+    windState.textContent = gameState.windEvent === "gust"
+      ? "GUST"
+      : gameState.windEvent === "lull"
+        ? "LULL"
+        : gameState.windStrength < 5
+          ? "STILL"
+          : gameState.windStrength < 18
+            ? "GENTLE"
+            : gameState.windStrength < 25
+              ? "BREEZY"
+              : "GUSTY";
+    windPanel.classList.toggle("is-gust", gameState.windEvent === "gust");
+    windPanel.classList.toggle("is-lull", gameState.windEvent === "lull");
+  }
+
+  function updateWindEvents(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const seconds = delta / 1000;
+
+    if (gameState.windEvent === "calm") {
+      gameState.windEventCountdown -= seconds;
+      if (gameState.windEventCountdown > 0) return;
+
+      gameState.windEvent = Math.random() < 0.62 ? "gust" : "lull";
+      gameState.windEventDuration = gameState.windEvent === "gust"
+        ? 2.2 + Math.random() * 2.4
+        : 3 + Math.random() * 3;
+      gameState.windEventRemaining = gameState.windEventDuration;
+      gameState.windEventStrengthModifier = gameState.windEvent === "gust"
+        ? 6 + Math.random() * 10
+        : 0.08 + Math.random() * 0.2;
+    } else {
+      gameState.windEventRemaining = Math.max(0, gameState.windEventRemaining - seconds);
+      if (gameState.windEventRemaining === 0) {
+        gameState.windEvent = "calm";
+        gameState.windEventDuration = 0;
+        gameState.windEventStrengthModifier = 0;
+        gameState.windEventCountdown = 6 + Math.random() * 7;
+      }
+    }
+
+    gameState.windEventIntensity = gameState.windEvent === "calm"
+      ? 0
+      : Math.sin(
+        Math.PI * (1 - gameState.windEventRemaining / gameState.windEventDuration),
+      );
+    updateEffectiveWind();
   }
 
   function updateWindDirectionDisplay() {
