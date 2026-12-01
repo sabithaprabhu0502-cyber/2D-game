@@ -211,6 +211,8 @@ h1 em { color: #709881; font-weight: 500; }
 }
 
 .operator-controls small { color: #789087; font-size: 8px; }
+.gravity-indicator { display: flex; align-items: center; gap: 5px; color: #45675e; font-weight: 600; }
+#gravity-arrow { display: inline-block; min-width: 12px; color: #bf9561; font-size: 14px; text-align: center; }
 
 .wind-panel {
   position: absolute;

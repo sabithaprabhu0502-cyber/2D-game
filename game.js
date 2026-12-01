@@ -9,6 +9,8 @@
   const crankMeter = document.getElementById("crank-meter");
   const crankMeterFill = document.getElementById("crank-meter-fill");
   const crankMomentumLabel = document.getElementById("crank-momentum-label");
+  const gravityArrow = document.getElementById("gravity-arrow");
+  const gravityLabel = document.getElementById("gravity-label");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
   const motionToggle = document.getElementById("motion-toggle");
@@ -27,6 +29,12 @@
   const frameInterval = 1000 / 60;
   const dayDuration = 90000;
   const initialDayProgress = 0.15;
+  const gravityDirections = [
+    { x: 0, y: 1, label: "Down", arrow: "↓" },
+    { x: -1, y: 0, label: "Left", arrow: "←" },
+    { x: 0, y: -1, label: "Up", arrow: "↑" },
+    { x: 1, y: 0, label: "Right", arrow: "→" },
+  ];
 
   const sculptures = [
     { x: 0.28, y: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25, rotation: 0 },
@@ -36,7 +44,8 @@
 
   const gameState = {
     playerAction: null,
-    gravityDirection: { x: 0, y: 1 },
+    gravityDirection: { x: 0, y: 1, label: "Down" },
+    gravityDirectionIndex: 0,
     windStrength: Number(slider.value),
     windDirection: { degrees: 225, label: "SW", x: -Math.SQRT1_2, y: Math.SQRT1_2 },
     mechanicalPower: Number(slider.value) / Number(slider.max),
@@ -61,6 +70,8 @@
       y: 0.89,
       vx: 0,
       vy: 0,
+      gravityVx: 0,
+      gravityVy: 0,
       target: null,
       visible: true,
       frame: 0,
@@ -71,9 +82,9 @@
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
     collectorPositions: [
-      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1 } },
-      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1 } },
-      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1 } },
+      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1, velocity: 0 } },
+      { x: 0.61, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.61, speed: 0.055, direction: -1, velocity: 0 } },
+      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.80, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1, velocity: 0 } },
     ],
     score: 0,
     currentPhase: "garden",
@@ -114,13 +125,16 @@
       }
       gameState.playerAction = action;
       gameState.actionCount += 1;
+      if (gameState.actionCount % 5 === 0) rotateGravityClockwise();
     },
     setGravityDirection(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) {
         throw new TypeError("Gravity direction must be a non-zero finite vector.");
       }
-      const magnitude = Math.hypot(x, y);
-      gameState.gravityDirection = { x: x / magnitude, y: y / magnitude };
+      const directionIndex = Math.abs(x) > Math.abs(y)
+        ? x > 0 ? 3 : 1
+        : y > 0 ? 0 : 2;
+      applyGravityDirection(directionIndex);
     },
     setWindStrength(strength) {
       if (!Number.isFinite(strength) || strength < Number(slider.min) || strength > Number(slider.max)) {
@@ -232,7 +246,7 @@
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
         throw new RangeError("Sprite coordinates must be between 0 and 1.");
       }
-      if ((sprite === sprites.player && (x < 0.025 || x > 0.975 || y < 0.84 || y > 0.95))
+      if ((sprite === sprites.player && (x < 0.04 || x > 0.96 || y < 0.08 || y > 0.96))
         || (group === "collectors" && !isCollectorPositionOnTrack(sprite, x, y))
         || !canPlaceSpriteAt(sprite, x, y)) {
         throw new RangeError("Sprite position is outside its bounds or overlaps another sprite.");
@@ -353,21 +367,26 @@
   function updateCollectorTracks(delta) {
     if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
     const power = getDrivePower();
-    if (power <= 0) return;
-    const step = delta / 1000 * power;
+    const seconds = delta / 1000;
 
     gameState.collectorPositions.forEach((collector) => {
       const track = collector.track;
       if (!collector.visible || !track) return;
 
       const horizontal = track.axis === "horizontal";
+      const gravityComponent = horizontal ? gameState.gravityDirection.x : gameState.gravityDirection.y;
+      const dimension = horizontal ? width : height;
+      track.velocity = Math.max(-70, Math.min(70, track.velocity + gravityComponent * 180 * seconds));
       const coordinate = horizontal ? collector.x : collector.y;
-      let next = coordinate + track.direction * track.speed * step;
+      let next = coordinate + track.direction * track.speed * power * seconds
+        + track.velocity * seconds / dimension;
       if (next < track.min) {
-        next = track.min + (track.min - next);
+        next = track.min;
+        track.velocity = Math.abs(track.velocity) * 0.35;
         track.direction = 1;
       } else if (next > track.max) {
-        next = track.max - (next - track.max);
+        next = track.max;
+        track.velocity = -Math.abs(track.velocity) * 0.35;
         track.direction = -1;
       }
 
@@ -377,6 +396,7 @@
         collector.x = nextX;
         collector.y = nextY;
       } else {
+        track.velocity *= -0.35;
         track.direction *= -1;
       }
     });
@@ -1215,8 +1235,8 @@
 
     const proposedX = operator.x + operator.vx * delta / 1000 / width;
     const proposedY = operator.y + operator.vy * delta / 1000 / height;
-    const nextX = Math.max(0.025, Math.min(0.975, proposedX));
-    const nextY = Math.max(0.84, Math.min(0.95, proposedY));
+    const nextX = Math.max(0.04, Math.min(0.96, proposedX));
+    const nextY = Math.max(0.08, Math.min(0.96, proposedY));
     const blockedX = !canPlaceSpriteAt(operator, nextX, operator.y);
     const resolvedX = blockedX ? operator.x : nextX;
     const blockedY = !canPlaceSpriteAt(operator, resolvedX, nextY);
@@ -1225,6 +1245,30 @@
     if (blockedX || nextX !== proposedX) operator.vx = 0;
     if (!blockedY) operator.y = nextY;
     if (blockedY || nextY !== proposedY) operator.vy = 0;
+    applyGravityToOperator(delta);
+  }
+
+  function applyGravityToOperator(delta) {
+    const operator = gameState.operator;
+    const seconds = delta / 1000;
+    const drag = Math.pow(0.3, seconds);
+    const acceleration = 520 * seconds;
+    operator.gravityVx = Math.max(-180, Math.min(180,
+      (operator.gravityVx + gameState.gravityDirection.x * acceleration) * drag));
+    operator.gravityVy = Math.max(-180, Math.min(180,
+      (operator.gravityVy + gameState.gravityDirection.y * acceleration) * drag));
+
+    const proposedX = operator.x + operator.gravityVx * seconds / width;
+    const nextX = Math.max(0.04, Math.min(0.96, proposedX));
+    if (canPlaceSpriteAt(operator, nextX, operator.y)) operator.x = nextX;
+    else operator.gravityVx = 0;
+    if (nextX !== proposedX) operator.gravityVx = 0;
+
+    const proposedY = operator.y + operator.gravityVy * seconds / height;
+    const nextY = Math.max(0.08, Math.min(0.96, proposedY));
+    if (canPlaceSpriteAt(operator, operator.x, nextY)) operator.y = nextY;
+    else operator.gravityVy = 0;
+    if (nextY !== proposedY) operator.gravityVy = 0;
   }
 
   function selectTarget(type, index) {
@@ -1233,8 +1277,8 @@
     const targetY = target.y;
     const offset = gameState.operator.x < target.x ? -0.07 : 0.07;
     gameState.operator.target = {
-      x: Math.max(0.025, Math.min(0.975, target.x + offset)),
-      y: Math.max(0.84, Math.min(0.95, targetY + 0.09)),
+      x: Math.max(0.04, Math.min(0.96, target.x + offset)),
+      y: Math.max(0.08, Math.min(0.96, targetY + 0.09)),
     };
     if (type === "mirror") gameState.mirrorAngle = target.angle;
     updateOperatorStatus();
@@ -1393,6 +1437,18 @@
     windDirectionButton.setAttribute("aria-label", `Wind direction ${label}; activate to change`);
   }
 
+  function applyGravityDirection(index) {
+    const direction = gravityDirections[index];
+    gameState.gravityDirectionIndex = index;
+    gameState.gravityDirection = { x: direction.x, y: direction.y, label: direction.label };
+    gravityArrow.textContent = direction.arrow;
+    gravityLabel.textContent = `Gravity: ${direction.label}`;
+  }
+
+  function rotateGravityClockwise() {
+    applyGravityDirection((gameState.gravityDirectionIndex + 1) % gravityDirections.length);
+  }
+
   function advanceWindMechanism(delta) {
     const maximum = Number(slider.max);
     const windPower = maximum > 0 ? gameState.windStrength / maximum : 0;
@@ -1474,8 +1530,8 @@
     } else {
       gameState.selectedTarget = null;
       gameState.operator.target = {
-        x: Math.max(0.025, Math.min(0.975, x)),
-        y: Math.max(0.84, Math.min(0.95, y)),
+        x: Math.max(0.04, Math.min(0.96, x)),
+        y: Math.max(0.08, Math.min(0.96, y)),
       };
     }
   });
@@ -1567,6 +1623,7 @@
 
   updateWind();
   updateWindDirectionDisplay();
+  applyGravityDirection(gameState.gravityDirectionIndex);
   updateMotionButton();
   resize();
   window.requestAnimationFrame(animate);
