@@ -60,15 +60,11 @@
     },
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
-    collectorPositions: sculptures.map(({ x }) => ({
-      x: x + 0.06,
-      y: 0.89,
-      visible: true,
-      frame: 0,
-      frameCount: 4,
-      frameDuration: 220,
-      collisionRadius: 9,
-    })),
+    collectorPositions: [
+      { x: 0.34, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.89, speed: 0.065, direction: 1 } },
+      { x: 0.59, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "vertical", min: 0.86, max: 0.93, fixed: 0.59, speed: 0.055, direction: -1 } },
+      { x: 0.82, y: 0.89, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.78, max: 0.86, fixed: 0.89, speed: 0.06, direction: -1 } },
+    ],
     score: 0,
     currentPhase: "garden",
     gameOver: false,
@@ -177,11 +173,15 @@
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
         throw new RangeError("Collector coordinates must be between 0 and 1.");
       }
-      if (!canPlaceSpriteAt(gameState.collectorPositions[index], x, y)) {
+      const collector = gameState.collectorPositions[index];
+      if (!isCollectorPositionOnTrack(collector, x, y)) {
+        throw new RangeError("Collector position must remain within its mechanical track.");
+      }
+      if (!canPlaceSpriteAt(collector, x, y)) {
         throw new RangeError("Collector position is outside the canvas or overlaps another sprite.");
       }
-      gameState.collectorPositions[index].x = x;
-      gameState.collectorPositions[index].y = y;
+      collector.x = x;
+      collector.y = y;
       updateSunlight(0);
       draw();
     },
@@ -198,6 +198,7 @@
         throw new RangeError("Sprite coordinates must be between 0 and 1.");
       }
       if ((sprite === sprites.player && (x < 0.025 || x > 0.975 || y < 0.84 || y > 0.95))
+        || (group === "collectors" && !isCollectorPositionOnTrack(sprite, x, y))
         || !canPlaceSpriteAt(sprite, x, y)) {
         throw new RangeError("Sprite position is outside its bounds or overlaps another sprite.");
       }
@@ -300,12 +301,47 @@
     ctx.restore();
   }
 
-  function getCollectorPosition(collector, index) {
-    const drift = elapsed * 0.0014 + index * 2;
-    return {
-      x: width * collector.x + Math.sin(drift) * 5,
-      y: height * collector.y + Math.cos(drift) * 3,
-    };
+  function getCollectorPosition(collector) {
+    return { x: width * collector.x, y: height * collector.y };
+  }
+
+  function isCollectorPositionOnTrack(collector, x, y) {
+    const track = collector.track;
+    if (!track) return true;
+    if (track.axis === "horizontal") {
+      return x >= track.min && x <= track.max && Math.abs(y - track.fixed) < 0.000001;
+    }
+    return y >= track.min && y <= track.max && Math.abs(x - track.fixed) < 0.000001;
+  }
+
+  function updateCollectorTracks(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const step = delta / 1000;
+
+    gameState.collectorPositions.forEach((collector) => {
+      const track = collector.track;
+      if (!collector.visible || !track) return;
+
+      const horizontal = track.axis === "horizontal";
+      const coordinate = horizontal ? collector.x : collector.y;
+      let next = coordinate + track.direction * track.speed * step;
+      if (next < track.min) {
+        next = track.min + (track.min - next);
+        track.direction = 1;
+      } else if (next > track.max) {
+        next = track.max - (next - track.max);
+        track.direction = -1;
+      }
+
+      const nextX = horizontal ? next : track.fixed;
+      const nextY = horizontal ? track.fixed : next;
+      if (canPlaceSpriteAt(collector, nextX, nextY)) {
+        collector.x = nextX;
+        collector.y = nextY;
+      } else {
+        track.direction *= -1;
+      }
+    });
   }
 
   function normalizeMirrorAngle(angle) {
@@ -349,7 +385,7 @@
 
         const mirrorX = width * mirror.x;
         const mirrorY = height * mirror.y - 34;
-        const collectorPoint = getCollectorPosition(collector, index % gameState.collectorPositions.length);
+        const collectorPoint = getCollectorPosition(collector);
         const sourceX = width * sun.x;
         const sourceY = height * sun.y;
         const toSourceX = sourceX - mirrorX;
@@ -418,6 +454,13 @@
 
     gameState.lightBeams = beams;
     gameState.illuminatedCollectors = Array.from(illuminatedCollectors);
+    if (delta > 0) {
+      const seconds = delta / 1000;
+      gameState.collectorPositions.forEach((collector) => {
+        const rate = collector.illuminated ? 14 : -3;
+        collector.energy = Math.max(0, Math.min(100, collector.energy + rate * seconds));
+      });
+    }
     if (gameState.illuminatedCollectors.join(",") !== previousIlluminated) updateOperatorStatus();
     if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
       gameState.mirrorAngle = gameState.mirrors[gameState.selectedTarget.index].angle;
@@ -807,9 +850,9 @@
   }
 
   function drawCollectors() {
-    sprites.collectors.forEach((collector, index) => {
+    sprites.collectors.forEach((collector) => {
       if (!collector.visible) return;
-      const position = getCollectorPosition(collector, index);
+      const position = getCollectorPosition(collector);
       const x = position.x;
       const y = position.y;
       const pulse = 1 + collector.frame * 0.035;
@@ -823,6 +866,44 @@
       ctx.beginPath();
       ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "rgba(53, 70, 61, .24)";
+      ctx.fillRect(x - 13, y + 11, 26, 3);
+      ctx.fillStyle = collector.illuminated ? "#fff0a8" : "#c5cfad";
+      ctx.fillRect(x - 13, y + 11, 26 * collector.energy / 100, 3);
+      ctx.restore();
+    });
+  }
+
+  function drawCollectorTracks() {
+    sprites.collectors.forEach((collector) => {
+      if (!collector.visible || !collector.track) return;
+      const { axis, min, max, fixed } = collector.track;
+      const startX = width * (axis === "horizontal" ? min : fixed);
+      const startY = height * (axis === "vertical" ? min : fixed);
+      const endX = width * (axis === "horizontal" ? max : fixed);
+      const endY = height * (axis === "vertical" ? max : fixed);
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(85, 111, 98, .28)";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 255, 255, .48)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(85, 111, 98, .42)";
+      [startX, endX].forEach((x, index) => {
+        const y = index === 0 ? startY : endY;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
       ctx.restore();
     });
   }
@@ -1130,6 +1211,7 @@
     if (!width || !height) return;
     drawSky();
     if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
+    drawCollectorTracks();
     drawLightBeams();
     drawWind();
     sprites.turbines.forEach(drawWindTurbine);
@@ -1176,6 +1258,7 @@
       elapsed += delta;
       advanceSpriteFrames(delta);
     }
+    updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
