@@ -213,22 +213,6 @@ h1 em { color: #709881; font-weight: 500; }
 .operator-controls small { color: #789087; font-size: 8px; }
 .gravity-indicator { display: flex; align-items: center; gap: 5px; color: #45675e; font-weight: 600; }
 #gravity-arrow { display: inline-block; min-width: 12px; color: #bf9561; font-size: 14px; text-align: center; }
-.challenge-panel { display: grid; gap: 4px; margin-top: 2px; padding-top: 7px; border-top: 1px solid rgba(93, 121, 113, .2); }
-.challenge-heading, .challenge-hold-row { display: flex; align-items: center; justify-content: space-between; color: #71877e; font-size: 7px; letter-spacing: .8px; }
-.challenge-heading strong { color: #45675e; font-size: 7px; letter-spacing: 1px; }
-#challenge-countdown { color: #547a68; font: 700 11px/1 "Manrope", sans-serif; letter-spacing: .2px; font-variant-numeric: tabular-nums; }
-.challenge-instructions { color: #82948a; font-size: 6px; line-height: 1.35; }
-.challenge-meter { height: 4px; overflow: hidden; border-radius: 4px; background: rgba(99, 130, 113, .16); }
-.challenge-meter span { display: block; width: 100%; height: 100%; border-radius: inherit; background: #83a889; transition: width 100ms linear, background-color .2s ease; }
-.challenge-hold-row { margin-top: 2px; font-size: 6px; }
-.challenge-hold-row strong { color: #71877e; font-size: 7px; font-variant-numeric: tabular-nums; }
-.challenge-hold-meter span { background: #dfb86e; }
-#challenge-status { color: #627c70; font-size: 7px; line-height: 1.35; }
-#challenge-difficulty { color: #91a096; font-size: 6px; letter-spacing: .8px; }
-.challenge-panel.is-success #challenge-countdown { color: #628e68; }
-.challenge-panel.is-success #challenge-meter-fill { background: #83a889; }
-.challenge-panel.is-failed #challenge-countdown { color: #b17464; }
-.challenge-panel.is-failed #challenge-meter-fill { background: #c98e79; }
 
 .wind-panel {
   position: absolute;
