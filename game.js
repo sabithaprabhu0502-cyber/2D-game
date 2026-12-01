@@ -13,6 +13,19 @@
   const gravityLabel = document.getElementById("gravity-label");
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
+  const energyValue = document.getElementById("energy-value");
+  const energyMeter = document.getElementById("energy-meter");
+  const energyStatusLabel = document.getElementById("energy-status");
+  const energyDrawLabel = document.getElementById("energy-draw");
+  const energyMonitor = document.getElementById("energy-monitor");
+  const collectorEnergyMeters = [
+    document.getElementById("collector-energy-0"),
+    document.getElementById("collector-energy-1"),
+  ];
+  const collectorEnergyLabels = [
+    document.getElementById("collector-energy-value-0"),
+    document.getElementById("collector-energy-value-1"),
+  ];
   const puzzleStepLabel = document.getElementById("puzzle-step");
   const puzzleTitle = document.getElementById("puzzle-title");
   const puzzleInstruction = document.getElementById("puzzle-instruction");
@@ -69,6 +82,13 @@
     windEventIntensity: 0,
     windEventStrengthModifier: 0,
     crankMomentum: 0,
+    energyReserve: 60,
+    energyCapacity: 100,
+    energyGeneration: 0,
+    energyConsumption: 0,
+    energyStatus: "stable",
+    mechanicalStalled: false,
+    stallReason: null,
     actionCount: 0,
     collectorHealth: 100,
     mirrorAngle: 0,
@@ -83,7 +103,11 @@
     dualTargetCount: 0,
     switchStates: [true, true],
     platformAngles: [0],
-    componentStates: { gears: [false], crankActive: false },
+    componentStates: {
+      gears: [false],
+      crankActive: false,
+      stalled: { turbines: false, gears: false, mechanisms: false, platforms: false, collectors: false },
+    },
     puzzleStep: 0,
     puzzleCollectorStart: null,
     puzzleLightHold: 0,
@@ -211,8 +235,10 @@
       }
       window.gameControls.performAction("turn-crank");
       gameState.crankMomentum = Math.min(100, gameState.crankMomentum + 24);
+      gameState.energyReserve = Math.min(gameState.energyCapacity, gameState.energyReserve + 12);
       gameState.componentStates.crankActive = true;
       updateCrankDisplay();
+      updateEnergyDisplay();
       draw();
     },
     setCollectorHealth(health) {
@@ -417,7 +443,7 @@
   }
 
   function updateCollectorTracks(delta) {
-    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver || gameState.mechanicalStalled) return;
     const power = getDrivePower();
     const seconds = delta / 1000;
 
@@ -457,7 +483,7 @@
   }
 
   function updateMechanicalObstacles(delta) {
-    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver || gameState.componentStates.stalled.mechanisms) return;
     const seconds = delta / 1000;
 
     sprites.obstacles.forEach((obstacle) => {
@@ -492,7 +518,7 @@
   }
 
   function updateInteractivePlatforms(delta) {
-    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver || gameState.mechanicalStalled) return;
     const seconds = delta / 1000;
 
     sprites.platforms.forEach((platform, index) => {
@@ -517,6 +543,7 @@
   }
 
   function getDrivePower() {
+    if (gameState.mechanicalStalled) return 0;
     return Math.min(1, gameState.mechanicalPower + gameState.crankMomentum / 100);
   }
 
@@ -693,7 +720,7 @@
     if (delta > 0) {
       const seconds = delta / 1000;
       gameState.collectorPositions.forEach((collector) => {
-        const rate = collector.illuminated ? 14 : -3;
+        const rate = collector.illuminated ? 14 : -8;
         collector.energy = Math.max(0, Math.min(100, collector.energy + rate * seconds));
       });
     }
@@ -703,6 +730,126 @@
     if (gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
       gameState.mirrorAngle = gameState.mirrors[gameState.selectedTarget.index].angle;
     }
+  }
+
+  function updateEnergyManagement(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) {
+      gameState.energyGeneration = 0;
+      gameState.energyConsumption = 0;
+      updateEnergyDisplay();
+      return;
+    }
+
+    const seconds = delta / 1000;
+    const collectorOutput = gameState.collectorPositions.reduce((output, collector) => {
+      if (!collector.visible || !collector.illuminated) return output;
+      return output + Math.max(1.5, collector.energy / 100 * 5.5);
+    }, 0);
+    const activeGears = gameState.componentStates.gears.filter(Boolean).length;
+    const activeMechanisms = gameState.mechanismActive.filter(Boolean).length;
+    const load = 1.5 + activeGears * 0.45 + activeMechanisms * 0.35;
+    const hasWind = gameState.windStrength >= 3.5;
+    const hasCrankPower = gameState.crankMomentum >= 5;
+    const isOperating = !gameState.mechanicalStalled
+      && gameState.energyReserve > 0.5
+      && (hasWind || hasCrankPower);
+
+    gameState.energyGeneration = collectorOutput + (hasWind ? gameState.mechanicalPower * 0.6 : 0);
+    gameState.energyConsumption = isOperating
+      ? load * (0.7 + 0.3 * gameState.mechanicalPower)
+      : 0;
+    if (seconds > 0) {
+      gameState.energyReserve = Math.max(0, Math.min(
+        gameState.energyCapacity,
+        gameState.energyReserve
+          + (gameState.energyGeneration - gameState.energyConsumption) * seconds,
+      ));
+    }
+
+    const canRecover = gameState.energyReserve >= 10
+      && (gameState.windStrength >= 6 || gameState.crankMomentum >= 15);
+    if (gameState.mechanicalStalled) {
+      if (canRecover) {
+        gameState.mechanicalStalled = false;
+        gameState.stallReason = null;
+      }
+    } else if (gameState.energyReserve <= 0.5) {
+      gameState.mechanicalStalled = true;
+      gameState.stallReason = "energy";
+    } else if (!hasWind && !hasCrankPower) {
+      gameState.mechanicalStalled = true;
+      gameState.stallReason = "wind";
+    }
+
+    if (gameState.mechanicalStalled && gameState.energyReserve <= 0.5) {
+      gameState.stallReason = "energy";
+    } else if (gameState.mechanicalStalled && !hasWind && !hasCrankPower) {
+      gameState.stallReason = "wind";
+    }
+
+    const stalled = gameState.componentStates.stalled;
+    stalled.turbines = gameState.windStrength < 3.5;
+    stalled.gears = gameState.mechanicalStalled;
+    stalled.mechanisms = gameState.mechanicalStalled;
+    stalled.platforms = gameState.mechanicalStalled;
+    stalled.collectors = gameState.mechanicalStalled;
+    gameState.energyStatus = gameState.mechanicalStalled
+      ? "stalled"
+      : gameState.energyReserve <= 20
+        ? "low"
+        : gameState.energyGeneration > gameState.energyConsumption
+          ? "charging"
+          : "stable";
+    updateEnergyDisplay();
+  }
+
+  function updateEnergyDisplay() {
+    const reserve = Math.round(gameState.energyReserve);
+    if (energyValue && energyValue.textContent !== `${reserve}%`) {
+      energyValue.textContent = `${reserve}%`;
+    }
+    if (energyMeter) {
+      if (energyMeter.value !== gameState.energyReserve) energyMeter.value = gameState.energyReserve;
+      if (energyMeter.getAttribute("aria-valuenow") !== String(reserve)) {
+        energyMeter.setAttribute("aria-valuenow", String(reserve));
+      }
+    }
+    if (energyDrawLabel) {
+      const draw = `${gameState.energyConsumption.toFixed(1)} units/s`;
+      if (energyDrawLabel.textContent !== draw) energyDrawLabel.textContent = draw;
+    }
+    gameState.collectorPositions.forEach((collector, index) => {
+      const meter = collectorEnergyMeters[index];
+      const label = collectorEnergyLabels[index];
+      const value = Math.round(collector.energy);
+      if (meter && meter.value !== collector.energy) meter.value = collector.energy;
+      if (meter && meter.getAttribute("aria-valuenow") !== String(value)) {
+        meter.setAttribute("aria-valuenow", String(value));
+      }
+      if (label && label.textContent !== `${value}%`) label.textContent = `${value}%`;
+    });
+
+    if (energyMonitor) {
+      energyMonitor.classList.toggle("is-stalled", gameState.mechanicalStalled);
+      energyMonitor.classList.toggle("is-low", gameState.energyStatus === "low");
+      energyMonitor.classList.toggle("is-charging", gameState.energyStatus === "charging");
+    }
+    if (!energyStatusLabel) return;
+    const hasIlluminatedCollector = gameState.collectorPositions.some(
+      (collector) => collector.visible && collector.illuminated,
+    );
+    const message = gameState.mechanicalStalled
+      ? gameState.stallReason === "energy"
+        ? "STALLED · Illuminate a collector or turn the crank to recover."
+        : "STALLED · Increase wind or turn the crank to restart."
+      : gameState.energyStatus === "low"
+        ? "LOW ENERGY · Keep collectors illuminated or crank to recharge."
+        : gameState.energyStatus === "charging"
+          ? hasIlluminatedCollector
+            ? "CHARGING · Collector light is replenishing the reserve."
+            : "CHARGING · Wind power is replenishing the reserve."
+          : "SYSTEMS RUNNING · Collector charge falls without light.";
+    if (energyStatusLabel.textContent !== message) energyStatusLabel.textContent = message;
   }
 
   function drawSky() {
@@ -1954,6 +2101,7 @@
     updateInteractivePlatforms(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
+    updateEnergyManagement(gameState.isPaused ? 0 : delta);
     advancePuzzle(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
@@ -2078,9 +2226,13 @@
     const { x, y } = gameState.windDirection;
     const direction = Math.abs(x) > 0.001 ? Math.sign(x) : y < 0 ? 1 : -1;
     const seconds = delta / 1000;
-    const windRotationStep = direction * windPower * 3.6 * seconds;
-    const crankRotationStep = gameState.crankMomentum / 100 * 5 * seconds;
-    const transferStep = windRotationStep + crankRotationStep;
+    const windRotationStep = gameState.componentStates.stalled.turbines
+      ? 0
+      : direction * windPower * 3.6 * seconds;
+    const crankRotationStep = gameState.mechanicalStalled
+      ? 0
+      : gameState.crankMomentum / 100 * 5 * seconds;
+    const transferStep = gameState.mechanicalStalled ? 0 : windRotationStep + crankRotationStep;
     sprites.crank.rotation += crankRotationStep;
     sprites.turbines.forEach((turbine) => {
       if (turbine.visible) turbine.rotation += windRotationStep;
@@ -2259,5 +2411,6 @@
   resize();
   updateOperatorStatus();
   updatePuzzleDisplay();
+  updateEnergyDisplay();
   window.requestAnimationFrame(animate);
 })();
