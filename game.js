@@ -20,9 +20,9 @@
   const frameInterval = 1000 / 60;
 
   const sculptures = [
-    { x: 0.28, base: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3" },
-    { x: 0.53, base: 0.79, size: 1, kind: "petal", color: "#718f84", accent: "#c5cfad" },
-    { x: 0.76, base: 0.81, size: 0.69, kind: "orb", color: "#d1a96b", accent: "#e5d7b6" },
+    { x: 0.28, y: 0.80, size: 0.76, kind: "pinwheel", color: "#cc876f", accent: "#ecd0a3", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
+    { x: 0.53, y: 0.79, size: 1, kind: "petal", color: "#718f84", accent: "#c5cfad", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
+    { x: 0.76, y: 0.81, size: 0.69, kind: "orb", color: "#d1a96b", accent: "#e5d7b6", visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 25 },
   ];
 
   const gameState = {
@@ -33,25 +33,45 @@
     collectorHealth: 100,
     mirrorAngle: 0,
     mirrors: [
-      { x: 0.15, y: 0.79, angle: -12 },
-      { x: 0.45, y: 0.79, angle: 8 },
-      { x: 0.89, y: 0.79, angle: -5 },
+      { x: 0.15, y: 0.79, angle: -12, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
+      { x: 0.45, y: 0.79, angle: 8, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
+      { x: 0.89, y: 0.79, angle: -5, visible: true, frame: 0, frameCount: 4, frameDuration: 170, collisionRadius: 17 },
     ],
-    operator: { x: 0.08, y: 0.89, vx: 0, vy: 0, target: null },
+    operator: { x: 0.08, y: 0.89, vx: 0, vy: 0, target: null, visible: true, frame: 0, frameCount: 4, frameDuration: 110, collisionRadius: 11 },
     selectedTarget: null,
     mechanismActive: sculptures.map(() => false),
-    collectorPositions: sculptures.map(({ x, base }) => ({ x, y: base })),
+    collectorPositions: sculptures.map(({ x, y }) => ({
+      x,
+      y,
+      visible: true,
+      frame: 0,
+      frameCount: 4,
+      frameDuration: 220,
+      collisionRadius: 9,
+    })),
     score: 0,
     currentPhase: "garden",
     gameOver: false,
     isPaused: reducedMotion.matches,
   };
 
+  const sprites = {
+    player: gameState.operator,
+    sun: { x: 0.76, y: 0.23, visible: true, frame: 0, frameCount: 4, frameDuration: 240 },
+    mirrors: gameState.mirrors,
+    turbines: sculptures,
+    gears: [{ x: 0.345, y: 0.66, visible: true, frame: 0, frameCount: 8, frameDuration: 90, collisionRadius: 17 }],
+    collectors: gameState.collectorPositions,
+    structures: [{ kind: "workshop", x: 0.5, y: 0.66, visible: true }],
+  };
+  gameState.sprites = sprites;
+
   const keysDown = new Set();
   const operatorSpeed = 155;
   const operatorRadius = 11;
 
   window.gameState = gameState;
+  window.gameSprites = sprites;
   window.gameControls = Object.freeze({
     performAction(action) {
       if (gameState.gameOver || gameState.isPaused) {
@@ -91,6 +111,7 @@
       } else {
         gameState.mirrors.forEach((mirror) => { mirror.angle = angle; });
       }
+      updateOperatorStatus();
       draw();
     },
     setCollectorPosition(index, x, y) {
@@ -100,7 +121,48 @@
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
         throw new RangeError("Collector coordinates must be between 0 and 1.");
       }
-      gameState.collectorPositions[index] = { x, y };
+      gameState.collectorPositions[index].x = x;
+      gameState.collectorPositions[index].y = y;
+      draw();
+    },
+    setSpritePosition(group, index, x, y) {
+      const collection = sprites[group];
+      const sprite = Array.isArray(collection) ? collection[index] : collection;
+      if (!sprite || (Array.isArray(collection) && !Number.isInteger(index))) {
+        throw new RangeError("Sprite group or index is invalid.");
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+        throw new RangeError("Sprite coordinates must be between 0 and 1.");
+      }
+      if (sprite === sprites.player
+        && (x < 0.025 || x > 0.975 || y < 0.84 || y > 0.95 || isBlocked(x, y))) {
+        throw new RangeError("Player position is outside the movement area or inside an obstacle.");
+      }
+      sprite.x = x;
+      sprite.y = y;
+      if (group === "collectors") {
+        gameState.collectorPositions[index].x = x;
+        gameState.collectorPositions[index].y = y;
+      }
+      draw();
+    },
+    setSpriteVisibility(group, index, visible) {
+      const collection = sprites[group];
+      const sprite = Array.isArray(collection) ? collection[index] : collection;
+      if (!sprite || (Array.isArray(collection) && !Number.isInteger(index))) {
+        throw new RangeError("Sprite group or index is invalid.");
+      }
+      if (typeof visible !== "boolean") throw new TypeError("Sprite visibility must be a boolean.");
+      sprite.visible = visible;
+      if (!visible && gameState.selectedTarget
+        && ((group === "mirrors" && gameState.selectedTarget.type === "mirror")
+          || (group === "turbines" && gameState.selectedTarget.type === "sculpture"))
+        && gameState.selectedTarget.index === index) {
+        gameState.selectedTarget = null;
+        gameState.operator.target = null;
+        updateOperatorStatus();
+      }
+      draw();
     },
     setScore(score) {
       if (!Number.isFinite(score) || score < 0) throw new RangeError("Score must be a non-negative number.");
@@ -117,6 +179,11 @@
     setPaused(isPaused) {
       if (typeof isPaused !== "boolean") throw new TypeError("Paused state must be a boolean.");
       gameState.isPaused = isPaused;
+      if (isPaused) {
+        keysDown.clear();
+        gameState.operator.vx = 0;
+        gameState.operator.vy = 0;
+      }
       updateMotionButton();
     },
   });
@@ -168,17 +235,35 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
 
-    const sunX = width * 0.76;
-    const sunY = height * 0.23;
-    const glow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.min(width, height) * 0.29);
-    glow.addColorStop(0, "rgba(255, 241, 197, .49)");
-    glow.addColorStop(1, "rgba(255, 241, 197, 0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height * 0.7);
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, Math.max(19, height * 0.034), 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255, 239, 191, .58)";
-    ctx.fill();
+    const sun = sprites.sun;
+    if (sun.visible) {
+      const sunX = width * sun.x;
+      const sunY = height * sun.y;
+      const sunRadius = Math.max(19, height * 0.034);
+      const pulse = 1 + sun.frame * 0.015;
+      const glow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.min(width, height) * 0.29);
+      glow.addColorStop(0, "rgba(255, 241, 197, .49)");
+      glow.addColorStop(1, "rgba(255, 241, 197, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height * 0.7);
+      ctx.save();
+      ctx.translate(sunX, sunY);
+      ctx.rotate(sun.frame * Math.PI / 8);
+      ctx.strokeStyle = "rgba(244, 211, 140, .42)";
+      ctx.lineWidth = 2;
+      for (let ray = 0; ray < 8; ray++) {
+        ctx.rotate(Math.PI / 4);
+        ctx.beginPath();
+        ctx.moveTo(0, sunRadius * pulse + 4);
+        ctx.lineTo(0, sunRadius * pulse + 9);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunRadius * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 239, 191, .58)";
+      ctx.fill();
+    }
 
     drawCloud(width * 0.67 + Math.sin(elapsed * 0.018) * 13, height * 0.16, 0.8, 0.39);
     drawCloud(width * 0.9 - Math.sin(elapsed * 0.012) * 10, height * 0.35, 0.62, 0.32);
@@ -249,25 +334,6 @@
     ctx.arc(width * 0.75, height * 0.38, Math.max(7, width * 0.009), 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.save();
-    ctx.translate(width * 0.345, height * 0.66);
-    ctx.strokeStyle = "rgba(95, 119, 101, .47)";
-    ctx.lineWidth = 2;
-    for (let tooth = 0; tooth < 12; tooth++) {
-      ctx.save();
-      ctx.rotate(tooth * Math.PI / 6);
-      ctx.beginPath();
-      ctx.moveTo(0, -20);
-      ctx.lineTo(0, -26);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
-    ctx.arc(0, 0, 6, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
     const floor = ctx.createLinearGradient(0, wallBottom, 0, height);
     floor.addColorStop(0, "#8eaa8d");
     floor.addColorStop(1, "#718f78");
@@ -305,7 +371,7 @@
 
   function drawSculpture(item, index) {
     const baseX = width * item.x;
-    const groundY = height * item.base;
+    const groundY = height * item.y;
     const scale = Math.min(width / 900, height / 620) * item.size;
     const rotation = elapsed * (0.00018 + gameState.windStrength * 0.000045
       + (gameState.mechanismActive[index] ? 0.0012 : 0)) * (index % 2 ? -1 : 1);
@@ -334,6 +400,7 @@
 
     ctx.translate(sway * 20 * scale, -stemHeight);
     ctx.rotate(rotation);
+    ctx.globalAlpha = 0.94 + Math.sin(item.frame * Math.PI / 4) * 0.06;
     if (gameState.selectedTarget
       && gameState.selectedTarget.type === "sculpture"
       && gameState.selectedTarget.index === index) {
@@ -405,6 +472,7 @@
 
   function drawMirrors() {
     gameState.mirrors.forEach((mirror, index) => {
+      if (!mirror.visible) return;
       const x = width * mirror.x;
       const baseY = height * mirror.y;
       const angle = mirror.angle * Math.PI / 180;
@@ -429,12 +497,63 @@
       ctx.lineWidth = 2;
       ctx.fillRect(-17, -6, 34, 12);
       ctx.strokeRect(-17, -6, 34, 12);
+      ctx.strokeStyle = "rgba(255, 255, 245, .8)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-11 + mirror.frame * 5, -3);
+      ctx.lineTo(-7 + mirror.frame * 5, 3);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawGear(gear) {
+    if (!gear.visible) return;
+    ctx.save();
+    ctx.translate(width * gear.x, height * gear.y);
+    ctx.rotate(gear.frame * Math.PI / 4);
+    ctx.strokeStyle = "rgba(95, 119, 101, .62)";
+    ctx.lineWidth = 2;
+    for (let tooth = 0; tooth < 12; tooth++) {
+      ctx.save();
+      ctx.rotate(tooth * Math.PI / 6);
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.lineTo(0, -26);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCollectors() {
+    sprites.collectors.forEach((collector, index) => {
+      if (!collector.visible) return;
+      const drift = elapsed * 0.0014 + index * 2;
+      const x = width * collector.x + Math.sin(drift) * 5;
+      const y = height * collector.y + Math.cos(drift) * 3;
+      const pulse = 1 + collector.frame * 0.035;
+      ctx.save();
+      ctx.strokeStyle = "rgba(238, 224, 172, .74)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 7 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(247, 232, 182, .72)";
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     });
   }
 
   function drawOperator() {
     const operator = gameState.operator;
+    if (!operator.visible) return;
     const x = width * operator.x;
     const y = height * operator.y;
     const selected = gameState.selectedTarget;
@@ -447,6 +566,15 @@
     ctx.fill();
     ctx.fillStyle = "#4d736a";
     ctx.fillRect(-8, -8, 16, 16);
+    ctx.strokeStyle = "#46635c";
+    ctx.lineWidth = 2;
+    const stride = Math.sin(operator.frame * Math.PI / 2) * 3;
+    ctx.beginPath();
+    ctx.moveTo(-4, 7);
+    ctx.lineTo(-5 - stride, 12);
+    ctx.moveTo(4, 7);
+    ctx.lineTo(5 + stride, 12);
+    ctx.stroke();
     ctx.fillStyle = "#d7b87d";
     ctx.beginPath();
     ctx.arc(0, -13, 6, 0, Math.PI * 2);
@@ -463,7 +591,7 @@
         ? gameState.mirrors[selected.index]
         : sculptures[selected.index];
       const targetX = width * target.x;
-      const targetY = height * (selected.type === "mirror" ? target.y - 0.055 : target.base - 0.2);
+      const targetY = height * (selected.type === "mirror" ? target.y - 0.055 : target.y - 0.2);
       ctx.save();
       ctx.strokeStyle = "rgba(82, 117, 101, .75)";
       ctx.setLineDash([4, 4]);
@@ -477,13 +605,14 @@
 
   function isBlocked(x, y) {
     const obstacles = [
-      ...sculptures.map(({ x: objectX, base }) => ({ x: objectX, y: base, radius: 25 })),
-      ...gameState.mirrors.map(({ x: objectX, y: objectY }) => ({ x: objectX, y: objectY, radius: 17 })),
-    ];
+      ...sprites.turbines,
+      ...sprites.mirrors,
+      ...sprites.collectors,
+    ].filter((sprite) => sprite.visible && Number.isFinite(sprite.collisionRadius));
     return obstacles.some((obstacle) => {
       const dx = (x - obstacle.x) * width;
       const dy = (y - obstacle.y) * height;
-      return Math.hypot(dx, dy) < obstacle.radius + operatorRadius;
+      return Math.hypot(dx, dy) < obstacle.collisionRadius + operatorRadius;
     });
   }
 
@@ -535,7 +664,7 @@
   function selectTarget(type, index) {
     gameState.selectedTarget = { type, index };
     const target = type === "mirror" ? gameState.mirrors[index] : sculptures[index];
-    const targetY = type === "mirror" ? target.y : target.base;
+    const targetY = target.y;
     const offset = gameState.operator.x < target.x ? -0.07 : 0.07;
     gameState.operator.target = {
       x: Math.max(0.025, Math.min(0.975, target.x + offset)),
@@ -564,12 +693,12 @@
     const target = selected.type === "mirror"
       ? gameState.mirrors[selected.index]
       : sculptures[selected.index];
-    const targetY = selected.type === "mirror" ? target.y : target.base;
+    const targetY = target.y;
     const distance = Math.hypot(
       (gameState.operator.x - target.x) * width,
       (gameState.operator.y - targetY) * height,
     );
-    if (distance > 110) {
+    if (distance > 125) {
       operatorStatus.textContent = "Move closer to operate this mechanism.";
       return;
     }
@@ -592,13 +721,13 @@
   function findTargetAt(x, y) {
     for (let index = 0; index < gameState.mirrors.length; index++) {
       const mirror = gameState.mirrors[index];
-      if (Math.hypot((x - mirror.x) * width, (y - (mirror.y - 0.055)) * height) < 34) {
+      if (mirror.visible && Math.hypot((x - mirror.x) * width, (y - (mirror.y - 0.055)) * height) < 34) {
         return { type: "mirror", index };
       }
     }
     for (let index = 0; index < sculptures.length; index++) {
       const sculpture = sculptures[index];
-      if (Math.hypot((x - sculpture.x) * width, (y - (sculpture.base - 0.2)) * height) < 38) {
+      if (sculpture.visible && Math.hypot((x - sculpture.x) * width, (y - (sculpture.y - 0.2)) * height) < 38) {
         return { type: "sculpture", index };
       }
     }
@@ -608,12 +737,35 @@
   function draw() {
     if (!width || !height) return;
     drawSky();
-    drawWorkshop();
+    if (sprites.structures.some((structure) => structure.visible)) drawWorkshop();
     drawWind();
-    sculptures.forEach(drawSculpture);
+    sprites.turbines.forEach((turbine, index) => {
+      if (turbine.visible) drawSculpture(turbine, index);
+    });
     drawMirrors();
+    sprites.gears.forEach(drawGear);
+    drawCollectors();
     drawFlowers();
     drawOperator();
+  }
+
+  function advanceSpriteFrames(delta) {
+    const animatedSprites = [
+      sprites.player,
+      sprites.sun,
+      ...sprites.mirrors,
+      ...sprites.turbines,
+      ...sprites.gears,
+      ...sprites.collectors,
+    ];
+    animatedSprites.forEach((sprite) => {
+      if (!sprite.visible || sprite.frameCount < 2) return;
+      sprite.frameTime = (sprite.frameTime || 0) + delta;
+      while (sprite.frameTime >= sprite.frameDuration) {
+        sprite.frameTime -= sprite.frameDuration;
+        sprite.frame = (sprite.frame + 1) % sprite.frameCount;
+      }
+    });
   }
 
   function animate(timestamp) {
@@ -625,7 +777,10 @@
     const delta = Math.min(timestamp - previousTime, 100);
     previousTime = timestamp;
     lastFrameTime = timestamp;
-    if (!gameState.isPaused) elapsed += delta;
+    if (!gameState.isPaused) {
+      elapsed += delta;
+      advanceSpriteFrames(delta);
+    }
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
@@ -633,6 +788,7 @@
         const mirror = gameState.mirrors[gameState.selectedTarget.index];
         mirror.angle += direction * delta * 0.07;
         gameState.mirrorAngle = mirror.angle;
+        updateOperatorStatus();
       }
     }
     draw();
@@ -686,6 +842,7 @@
         && gameState.selectedTarget && gameState.selectedTarget.type === "mirror"
         && !gameState.isPaused && !gameState.gameOver) {
         window.gameControls.performAction("adjust-mirror");
+        updateOperatorStatus();
       }
     }
   });

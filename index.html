@@ -14,7 +14,7 @@
   </head>
   <body>
     <main class="game" aria-label="Stillwind kinetic sculpture garden">
-      <canvas id="garden" aria-label="Animated landscape with wind-powered kinetic sculptures"></canvas>
+      <canvas id="garden" tabindex="0" aria-label="Garden game. Use arrow keys to move the operator, click a mirror or sculpture to select it, press Space to interact, and use A or D to adjust a selected mirror."></canvas>
 
       <header class="topbar">
         <a class="brand" href="#" aria-label="Stillwind home">
@@ -45,6 +45,13 @@
         <span class="weather-icon" aria-hidden="true">☼</span>
         <span><strong>Clear skies</strong><small>Perfect for a wander</small></span>
       </div>
+
+      <aside class="operator-controls" aria-label="Mechanical operator controls">
+        <strong>MECHANICAL OPERATOR</strong>
+        <span>Arrow keys move · Click to select</span>
+        <span>Space interacts · A / D adjust mirrors</span>
+        <small id="operator-status" aria-live="polite">Ready · Score 0</small>
+      </aside>
 
       <section class="wind-panel" aria-label="Wind controls">
         <div class="wind-panel-top">

@@ -44,6 +44,8 @@ button, input { font: inherit; }
   display: block;
 }
 
+#garden:focus-visible { outline: 2px solid rgba(71, 127, 114, .75); outline-offset: -5px; }
+
 .topbar {
   position: absolute;
   z-index: 2;
@@ -183,6 +185,32 @@ h1 em { color: #709881; font-weight: 500; }
 .weather-pill strong { font-size: 11px; font-weight: 600; }
 .weather-pill small { margin-top: 3px; color: #82948c; font-size: 9px; }
 
+.operator-controls {
+  position: absolute;
+  z-index: 1;
+  top: 38%;
+  right: 5.2%;
+  display: grid;
+  gap: 6px;
+  max-width: 260px;
+  padding: 13px 15px;
+  border: 1px solid rgba(255, 255, 255, .65);
+  border-radius: 12px;
+  background: rgba(248, 251, 247, .6);
+  color: #5d7971;
+  font-size: 9px;
+  line-height: 1.4;
+  backdrop-filter: blur(8px);
+}
+
+.operator-controls strong {
+  color: #45675e;
+  font-size: 8px;
+  letter-spacing: 1.1px;
+}
+
+.operator-controls small { color: #789087; font-size: 8px; }
+
 .wind-panel {
   position: absolute;
   z-index: 2;
@@ -272,6 +300,7 @@ h1 em { color: #709881; font-weight: 500; }
   .intro-copy { font-size: 12px; }
   .collection-note { margin-top: 23px; font-size: 7px; }
   .weather-pill { top: auto; right: 7%; bottom: 34%; padding: 9px 12px; }
+  .operator-controls { top: 39%; right: 6%; max-width: 205px; padding: 10px 12px; font-size: 8px; }
   .wind-panel { right: 6%; bottom: 10%; width: 205px; padding: 15px 16px 12px; }
   .footer-note { bottom: 19px; font-size: 6px; letter-spacing: 1px; }
   .sound-waves { display: none; }
