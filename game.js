@@ -14,6 +14,15 @@
   const windValue = document.getElementById("wind-value");
   const windState = document.getElementById("wind-state");
   const windPanel = document.querySelector(".wind-panel");
+  const challengePanel = document.getElementById("challenge-panel");
+  const challengeCountdown = document.getElementById("challenge-countdown");
+  const challengeMeter = document.getElementById("challenge-meter");
+  const challengeMeterFill = document.getElementById("challenge-meter-fill");
+  const challengeHoldMeter = document.getElementById("challenge-hold-meter");
+  const challengeHoldFill = document.getElementById("challenge-hold-fill");
+  const challengeHoldLabel = document.getElementById("challenge-hold-label");
+  const challengeStatus = document.getElementById("challenge-status");
+  const challengeDifficultyLabel = document.getElementById("challenge-difficulty");
   const motionToggle = document.getElementById("motion-toggle");
   const motionLabel = document.getElementById("motion-label");
   const motionIcon = motionToggle.querySelector(".motion-icon");
@@ -96,8 +105,19 @@
       { x: 0.34, y: 0.87, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.30, max: 0.38, fixed: 0.87, speed: 0.065, direction: 1, velocity: 0, friction: 0.985, restitution: 0.35 } },
       { x: 0.61, y: 0.93, visible: true, frame: 0, frameCount: 4, frameDuration: 220, collisionRadius: 9, energy: 0, track: { axis: "horizontal", min: 0.57, max: 0.65, fixed: 0.93, speed: 0.06, direction: -1, velocity: 0, friction: 0.985, restitution: 0.35 } },
     ],
+    challengePhase: "active",
+    challengeDuration: 28,
+    challengeTimeRemaining: 28,
+    challengeIlluminationRequired: 1.5,
+    challengeIlluminationDuration: 0,
+    challengeMechanismActivated: false,
+    challengeCooldown: 0,
+    challengeDifficulty: 0,
+    challengeActionCountAtStart: 0,
+    challengeSuccesses: 0,
+    challengeFailures: 0,
     score: 0,
-    currentPhase: "garden",
+    currentPhase: "illumination-window",
     gameOver: false,
     isPaused: reducedMotion.matches,
   };
@@ -135,6 +155,11 @@
       }
       gameState.playerAction = action;
       gameState.actionCount += 1;
+      gameState.challengeDifficulty = Math.floor(gameState.actionCount / 6);
+      if (action === "operate-sculpture" || action === "turn-crank") {
+        gameState.challengeMechanismActivated = true;
+      }
+      advanceChallengeByAction();
       if (gameState.actionCount % 5 === 0) rotateGravityClockwise();
     },
     setGravityDirection(x, y) {
@@ -1370,6 +1395,137 @@
     }
   }
 
+  function isTimingChallengeReady() {
+    const mechanismPowered = gameState.mechanismActive.some(Boolean) || gameState.crankMomentum >= 10;
+    return gameState.challengeMechanismActivated
+      && gameState.actionCount > gameState.challengeActionCountAtStart
+      && gameState.illuminatedCollectors.length === 2
+      && mechanismPowered;
+  }
+
+  function updateChallengeDisplay() {
+    const isActive = gameState.challengePhase === "active";
+    const timeRatio = gameState.challengeDuration > 0
+      ? gameState.challengeTimeRemaining / gameState.challengeDuration
+      : 0;
+    const holdRatio = gameState.challengeIlluminationRequired > 0
+      ? gameState.challengeIlluminationDuration / gameState.challengeIlluminationRequired
+      : 0;
+    const countdownText = isActive
+      ? `${gameState.challengeTimeRemaining.toFixed(1)}s`
+      : gameState.challengePhase === "success"
+        ? `NEXT ${gameState.challengeCooldown.toFixed(1)}s`
+        : gameState.challengePhase === "failed"
+          ? `NEXT ${gameState.challengeCooldown.toFixed(1)}s`
+          : `${gameState.challengeTimeRemaining.toFixed(1)}s`;
+
+    if (challengeCountdown.textContent !== countdownText) challengeCountdown.textContent = countdownText;
+    const timerPercent = Math.max(0, Math.min(1, isActive ? timeRatio : 0)) * 100;
+    const timerWidth = `${timerPercent}%`;
+    if (challengeMeterFill.style.width !== timerWidth) challengeMeterFill.style.width = timerWidth;
+    challengeMeter.setAttribute("aria-valuenow", String(Math.round(Math.max(0, Math.min(1, timeRatio)) * 100)));
+    const holdWidth = `${Math.max(0, Math.min(1, holdRatio)) * 100}%`;
+    if (challengeHoldFill.style.width !== holdWidth) challengeHoldFill.style.width = holdWidth;
+    challengeHoldMeter.setAttribute("aria-valuenow", String(Math.round(Math.max(0, Math.min(1, holdRatio)) * 100)));
+    const holdText = `${gameState.challengeIlluminationDuration.toFixed(1)} / ${gameState.challengeIlluminationRequired.toFixed(1)}s`;
+    if (challengeHoldLabel.textContent !== holdText) challengeHoldLabel.textContent = holdText;
+    const difficultyText = `LEVEL ${gameState.challengeDifficulty + 1} · ${gameState.actionCount} ACTIONS`;
+    if (challengeDifficultyLabel.textContent !== difficultyText) challengeDifficultyLabel.textContent = difficultyText;
+    challengePanel.classList.toggle("is-success", gameState.challengePhase === "success");
+    challengePanel.classList.toggle("is-failed", gameState.challengePhase === "failed");
+
+    let status;
+    if (gameState.challengePhase === "success") {
+      status = `Window secured · ${gameState.challengeSuccesses} successful`;
+    } else if (gameState.challengePhase === "failed") {
+      status = `Window missed · ${gameState.challengeFailures} failed`;
+    } else if (!isActive) {
+      status = "Preparing the next illumination window";
+    } else if (gameState.actionCount <= gameState.challengeActionCountAtStart) {
+      status = "Act during the window to begin the challenge";
+    } else if (gameState.illuminatedCollectors.length < 2) {
+      status = `Align both mirrors · ${gameState.illuminatedCollectors.length}/2 collectors lit`;
+    } else if (!gameState.challengeMechanismActivated
+      || (!gameState.mechanismActive.some(Boolean) && gameState.crankMomentum < 10)) {
+      status = "Targets lit · activate a sculpture or turn the crank";
+    } else {
+      status = "Hold both targets and keep a mechanism powered";
+    }
+    if (challengeStatus.textContent !== status) challengeStatus.textContent = status;
+  }
+
+  function finishTimingChallenge(success) {
+    gameState.challengePhase = success ? "success" : "failed";
+    gameState.challengeTimeRemaining = 0;
+    gameState.challengeCooldown = 4;
+    gameState.challengeIlluminationDuration = 0;
+    if (success) {
+      gameState.challengeSuccesses += 1;
+      gameState.score += 40;
+      gameState.currentPhase = "timed-challenge-success";
+    } else {
+      gameState.challengeFailures += 1;
+      gameState.currentPhase = "timed-challenge-failed";
+    }
+    updateOperatorStatus();
+    updateChallengeDisplay();
+  }
+
+  function startTimingChallenge() {
+    gameState.challengeDifficulty = Math.floor(gameState.actionCount / 6);
+    gameState.challengeDuration = Math.max(14, 28 - gameState.challengeDifficulty * 1.25);
+    gameState.challengeTimeRemaining = gameState.challengeDuration;
+    gameState.challengeIlluminationDuration = 0;
+    gameState.challengeMechanismActivated = false;
+    gameState.challengeActionCountAtStart = gameState.actionCount;
+    gameState.challengePhase = "active";
+    gameState.challengeCooldown = 0;
+    gameState.currentPhase = "illumination-window";
+    gameState.dayProgress = initialDayProgress;
+    updateSunlight(0);
+    updateChallengeDisplay();
+  }
+
+  function advanceChallengeByAction() {
+    if (gameState.challengePhase !== "active") return;
+    const actionTimeCost = 0.25 + Math.min(0.35, gameState.challengeDifficulty * 0.025);
+    gameState.challengeTimeRemaining = Math.max(0, gameState.challengeTimeRemaining - actionTimeCost);
+    if (gameState.challengeTimeRemaining === 0) {
+      finishTimingChallenge(false);
+    } else {
+      updateChallengeDisplay();
+    }
+  }
+
+  function advanceTimingChallenge(delta) {
+    if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
+    const seconds = delta / 1000;
+
+    if (gameState.challengePhase === "active") {
+      if (isTimingChallengeReady()) {
+        gameState.challengeIlluminationDuration += seconds;
+      } else {
+        gameState.challengeIlluminationDuration = 0;
+      }
+      gameState.challengeTimeRemaining = Math.max(0, gameState.challengeTimeRemaining - seconds);
+      if (gameState.challengeIlluminationDuration >= gameState.challengeIlluminationRequired) {
+        finishTimingChallenge(true);
+      } else if (gameState.challengeTimeRemaining === 0) {
+        finishTimingChallenge(false);
+      } else {
+        updateChallengeDisplay();
+      }
+      return;
+    }
+
+    gameState.challengeCooldown = Math.max(0, gameState.challengeCooldown - seconds);
+    if (gameState.challengeCooldown === 0) {
+      startTimingChallenge();
+    } else {
+      updateChallengeDisplay();
+    }
+  }
+
   function interactWithSelection() {
     const selected = gameState.selectedTarget;
     if (!selected || gameState.isPaused || gameState.gameOver) return;
@@ -1478,6 +1634,7 @@
     updateDynamicPhysics(gameState.isPaused ? 0 : delta);
     updateCollectorTracks(gameState.isPaused ? 0 : delta);
     updateSunlight(gameState.isPaused ? 0 : delta);
+    advanceTimingChallenge(gameState.isPaused ? 0 : delta);
     updateOperator(delta);
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
@@ -1512,16 +1669,18 @@
 
     gameState.windStrength = Math.max(0, Math.min(maximum, strength));
     gameState.mechanicalPower = maximum > 0 ? gameState.windStrength / maximum : 0;
-    windValue.textContent = String(Math.round(gameState.windStrength));
+    const displayedStrength = String(Math.round(gameState.windStrength));
+    if (windValue.textContent !== displayedStrength) windValue.textContent = displayedStrength;
     const eventLabel = gameState.windEvent === "gust"
       ? "gust"
       : gameState.windEvent === "lull"
         ? "lull"
         : "calm";
-    slider.setAttribute("aria-valuetext",
-      `${gameState.windBaseStrength} kilometers per hour baseline; ${Math.round(gameState.windStrength)} current during ${eventLabel}`);
-    slider.style.setProperty("--progress", `${(gameState.windBaseStrength / maximum) * 100}%`);
-    windState.textContent = gameState.windEvent === "gust"
+    const valueText = `${gameState.windBaseStrength} kilometers per hour baseline; ${displayedStrength} current during ${eventLabel}`;
+    if (slider.getAttribute("aria-valuetext") !== valueText) slider.setAttribute("aria-valuetext", valueText);
+    const progress = `${(gameState.windBaseStrength / maximum) * 100}%`;
+    if (slider.style.getPropertyValue("--progress") !== progress) slider.style.setProperty("--progress", progress);
+    const stateLabel = gameState.windEvent === "gust"
       ? "GUST"
       : gameState.windEvent === "lull"
         ? "LULL"
@@ -1532,6 +1691,7 @@
             : gameState.windStrength < 25
               ? "BREEZY"
               : "GUSTY";
+    if (windState.textContent !== stateLabel) windState.textContent = stateLabel;
     windPanel.classList.toggle("is-gust", gameState.windEvent === "gust");
     windPanel.classList.toggle("is-lull", gameState.windEvent === "lull");
   }
@@ -1772,5 +1932,6 @@
   updateMotionButton();
   resize();
   updateOperatorStatus();
+  updateChallengeDisplay();
   window.requestAnimationFrame(animate);
 })();
