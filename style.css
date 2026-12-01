@@ -641,3 +641,43 @@ h1 em { color: #709881; font-weight: 500; }
   .game-dock { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding-inline: 5px; }
   .wind-panel, .operator-controls, .energy-panel, .score-panel { padding: 6px; }
 }
+
+.game-end-screen {
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(25, 45, 41, .66);
+  backdrop-filter: blur(6px);
+}
+.game-end-screen[hidden] { display: none; }
+.game-end-card {
+  display: grid;
+  width: min(100%, 430px);
+  gap: 14px;
+  padding: clamp(24px, 5vw, 42px);
+  border: 1px solid rgba(255, 255, 255, .62);
+  border-radius: 22px;
+  background: #f5f7ed;
+  box-shadow: 0 24px 80px rgba(10, 28, 24, .32);
+  text-align: center;
+}
+.game-end-eyebrow { color: #788e7a; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }
+.game-end-card h1 { margin: 0; color: #315a4e; font: 800 clamp(24px, 5vw, 36px)/1.08 "Manrope", sans-serif; }
+.game-end-card p { margin: 0; color: #61766b; font-size: 14px; line-height: 1.6; }
+.game-end-card > strong { color: #4a7563; font: 700 18px/1.2 "Manrope", sans-serif; }
+.game-end-restart {
+  justify-self: center;
+  min-height: 42px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  background: #527d6d;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.game-end-restart:hover { background: #3e695a; }
+.game-end-restart:focus-visible { outline: 3px solid #d5ad63; outline-offset: 3px; }

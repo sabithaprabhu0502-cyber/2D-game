@@ -52,6 +52,12 @@
   const motionLabel = document.getElementById("motion-label");
   const motionIcon = motionToggle.querySelector(".motion-icon");
   const restartButton = document.getElementById("restart-button");
+  const gameEndScreen = document.getElementById("game-end-screen");
+  const gameEndEyebrow = document.getElementById("game-end-eyebrow");
+  const gameEndTitle = document.getElementById("game-end-title");
+  const gameEndMessage = document.getElementById("game-end-message");
+  const gameEndScore = document.getElementById("game-end-score");
+  const gameEndRestart = document.getElementById("game-end-restart");
   const soundToggle = document.getElementById("sound-toggle");
   const soundToggleLabel = document.getElementById("sound-toggle-label");
   const soundStatus = document.getElementById("sound-status");
@@ -98,7 +104,7 @@
     lullStrengthMin: 0.03,
     lullStrengthMax: 0.16,
     gustChance: 0.55,
-    gravityActionsPerShift: 4,
+    gravityActionsPerShift: 5,
     requiredWindBase: 20,
     requiredLiveWind: 15,
     requiredEnergy: 25,
@@ -309,6 +315,7 @@
     ...sprites.platforms,
     ...sprites.collectors,
   ];
+  const physicsBodies = [...sprites.gears, sprites.crank];
 
   const keysDown = new Set();
   const operatorSpeed = 155;
@@ -533,6 +540,7 @@
           playFailureSound();
           spawnFeedbackParticles(width * 0.5, height * 0.5, "#bb8b7b", 18, 52);
         }
+        showGameEndScreen();
       }
       updateMotionButton();
       updateOperatorStatus();
@@ -743,9 +751,8 @@
   function updateDynamicPhysics(delta) {
     if (delta <= 0 || gameState.isPaused || gameState.gameOver) return;
     const seconds = delta / 1000;
-    const bodies = [...sprites.gears, sprites.crank];
 
-    bodies.forEach((body) => {
+    physicsBodies.forEach((body) => {
       const physics = body.physics;
       if (!body.visible || !physics) return;
 
@@ -2338,6 +2345,18 @@
     updateScoreDisplay();
   }
 
+  function showGameEndScreen() {
+    const victory = gameState.puzzleCompleted;
+    gameEndEyebrow.textContent = victory ? "LEVEL 3 · SURVIVED" : "LEVEL 3 · CHALLENGE ENDED";
+    gameEndTitle.textContent = victory ? "Sculptures synchronized!" : "The day has ended";
+    gameEndMessage.textContent = victory
+      ? "You balanced wind, gravity, stored energy, and reflected sunlight to keep both collectors charged."
+      : "The daylight window closed before the sculpture garden was fully synchronized. Adjust your strategy and try again.";
+    gameEndScore.textContent = `FINAL SCORE · ${gameState.finalScore.toLocaleString()}`;
+    gameEndScreen.hidden = false;
+    gameEndRestart.focus();
+  }
+
   function updateOperatorStatus() {
     if (!operatorStatus) return;
     const selected = gameState.selectedTarget;
@@ -2490,7 +2509,7 @@
         gameState.puzzleCompleted = true;
         gameState.currentPhase = "puzzle-complete";
         awardPoints("puzzle", 50);
-        finalizeScore(true);
+        window.gameControls.setGameOver(true);
         playVictorySound();
         spawnFeedbackParticles(width * 0.5, height * 0.55, "#fff0b0", 28, 76);
       }
@@ -2521,7 +2540,11 @@
       const mirror = gameState.mirrors[selected.index];
       mirror.tracking = false;
       const nextAngle = normalizeMirrorAngle(mirror.targetAngle + 15);
-      if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) mirror.targetAngle = nextAngle;
+      if (!canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) {
+        operatorStatus.textContent = "Mirror rotation blocked by another object.";
+        return;
+      }
+      mirror.targetAngle = nextAngle;
       gameState.mirrorAngle = mirror.angle;
       window.gameControls.performAction("adjust-mirror");
       gameState.currentPhase = "aligning-mirrors";
@@ -2662,6 +2685,11 @@
 
   function animate(timestamp) {
     animationFrameId = null;
+    if (gameState.gameOver) {
+      updateGameHud();
+      draw();
+      return;
+    }
     if (gameState.isPaused) {
       updateGameHud();
       draw();
@@ -2690,6 +2718,11 @@
       updateOperator(simulationStep);
       updateFeedbackParticles(simulationStep);
       simulationAccumulator -= simulationStep;
+    }
+    if (gameState.gameOver) {
+      updateGameHud();
+      draw();
+      return;
     }
     if (keysDown.has("KeyA") || keysDown.has("KeyD")) {
       const direction = Number(keysDown.has("KeyD")) - Number(keysDown.has("KeyA"));
@@ -2908,7 +2941,7 @@
       if (["switch", "platform", "gear", "crank"].includes(target.type)) {
         gameState.operator.target = null;
         interactWithSelection(true);
-      } else {
+      } else if (target.type !== "mirror") {
         window.gameControls.performAction(`select-${target.type}`);
       }
       if (target.type === "mirror") {
@@ -2923,6 +2956,7 @@
           startPointerAngle: Math.atan2(event.clientY - pivotY, event.clientX - pivotX),
           startMirrorAngle: mirror.angle,
           started: false,
+          actionCounted: false,
         };
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = "grabbing";
@@ -2956,7 +2990,6 @@
       mirror.tracking = false;
       mirror.targetAngle = mirror.angle;
       mirrorDrag.started = true;
-      window.gameControls.performAction("rotate-mirror");
       playMirrorSound();
       spawnFeedbackParticles(width * mirror.x, height * mirror.y - 34, "#e6f4e3", 7, 32);
     }
@@ -2971,6 +3004,11 @@
     );
     const nextAngle = normalizeMirrorAngle(mirrorDrag.startMirrorAngle + pointerDelta * 180 / Math.PI);
     if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) {
+      const angleChange = ((nextAngle - mirrorDrag.startMirrorAngle + 270) % 180) - 90;
+      if (!mirrorDrag.actionCounted && Math.abs(angleChange) > 0.1) {
+        window.gameControls.performAction("rotate-mirror");
+        mirrorDrag.actionCounted = true;
+      }
       window.gameControls.setMirrorAngle(nextAngle);
     }
   });
@@ -3011,11 +3049,15 @@
         keysDown.add(event.code);
         if (!event.repeat && (event.code === "KeyA" || event.code === "KeyD")
           && gameState.selectedTarget && gameState.selectedTarget.type === "mirror") {
-          window.gameControls.performAction("adjust-mirror");
-          playMirrorSound();
           const mirror = gameState.mirrors[gameState.selectedTarget.index];
-          spawnFeedbackParticles(width * mirror.x, height * mirror.y - 34, "#e6f4e3", 5, 26);
-          updateOperatorStatus();
+          const direction = event.code === "KeyD" ? 1 : -1;
+          const nextAngle = normalizeMirrorAngle(mirror.targetAngle + direction * 2);
+          if (canPlaceSpriteAt(mirror, mirror.x, mirror.y, nextAngle)) {
+            window.gameControls.performAction("adjust-mirror");
+            playMirrorSound();
+            spawnFeedbackParticles(width * mirror.x, height * mirror.y - 34, "#e6f4e3", 5, 26);
+            updateOperatorStatus();
+          }
         }
       }
     }
@@ -3029,6 +3071,13 @@
     window.gameControls.setPaused(!gameState.isPaused);
   });
   restartButton.addEventListener("click", () => window.location.reload());
+  gameEndRestart.addEventListener("click", () => window.location.reload());
+  gameEndScreen.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      gameEndRestart.focus();
+    }
+  });
   window.addEventListener("resize", resize);
   document.addEventListener("visibilitychange", () => {
     previousTime = 0;
